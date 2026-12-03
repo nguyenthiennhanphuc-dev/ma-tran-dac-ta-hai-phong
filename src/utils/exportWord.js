@@ -4,6 +4,7 @@ import { useExamStore, getTuLuanCauCount, getTopicTuLuanDiem } from '../store/us
 import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel } from './specTableHelper';
 import { suggestKhtnCode, normalizeKhtnCode, getRowKhtnCode, isKhtnCodeAllowedForLevel } from '../data/khtnCompetencyData';
 import { parseMixedTextToRuns } from './latexToDocxMath';
+import { resolveExamStructureFlags } from './examPromptHelper';
 
 // ═══════════════════════════════════════════════════════════════════
 // HELPER: Vẽ đồ thị trên Canvas → PNG bytes (CLIENT-SIDE, không cần backend)
@@ -237,26 +238,29 @@ const formatChiBaoText = (lvl, cb) => {
 
 export const exportToWord = async (options = {}) => {
   const { mathMode = 'normal', returnBlob = false, fileName = null } = options;
-  const { matrix, config, examConfig, examHeader, generatedExam, examSlots } = useExamStore.getState();
+  const { matrix, config, examConfig: rawExamConfig, examHeader, generatedExam, examSlots } = useExamStore.getState();
+  const resolvedFlags = resolveExamStructureFlags(examHeader, rawExamConfig, config);
+  const examConfig = {
+    ...(rawExamConfig || {}),
+    isCauTruc4213: resolvedFlags.isCauTruc4213,
+    isCauTrucKHTNVao10: resolvedFlags.isCauTrucKHTNVao10,
+    isCauTrucCongNghe8_7030: resolvedFlags.isCauTrucCongNghe8_7030,
+    isCauTrucToan8_5050: resolvedFlags.isCauTrucToan8_5050,
+    isCauTrucToan3223: resolvedFlags.isCauTrucToan3223,
+  };
   const isMinistry = config.exportTemplate === 'ministry';
   const cleanMonHoc = (examHeader.monHoc || "").replace(/^Môn\s*:\s*|^Môn\s+/i, '').trim().toUpperCase();
   const cleanThoiGian = (examHeader.thoiGian || "").replace(/^(?:thời gian(?: làm bài)?\s*:\s*|làm bài\s*:\s*)/i, '').trim();
 
-  // Phát hiện môn học để gắn mã năng lực chuyên môn
+  // Phát hiện môn học để gắn mã năng lực chuyên môn (chuẩn hóa loại trừ cờ cũ)
   const isHoaMon = /hóa|hoá/i.test(examHeader?.monHoc || '');
-  const isToanMon = /toán|toan/i.test(examHeader?.monHoc || '');
+  const isToanMon = resolvedFlags.isToanMon;
   const isSinhMon = /sinh/i.test(examHeader?.monHoc || '');
-  const isKHTNMon = Boolean(
-    examConfig?.subject === 'khtn' ||
-    examConfig?.isCauTruc4213 ||
-    examConfig?.isCauTrucKHTNVao10 ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examHeader?.monHoc || '') ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examConfig?.monHoc || '')
-  );
-  const isCauTrucKHTNVao10 = Boolean(examConfig?.isCauTrucKHTNVao10 || (!config.hasTuLuan && isKHTNMon && examConfig?.tongDiemP1 === 5.5));
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucToan3223 = Boolean(examConfig?.isCauTrucToan3223);
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  const isKHTNMon = resolvedFlags.isKHTNMon;
+  const isCauTrucKHTNVao10 = resolvedFlags.isCauTrucKHTNVao10;
+  const isCauTrucToan8_5050 = resolvedFlags.isCauTrucToan8_5050;
+  const isCauTrucToan3223 = resolvedFlags.isCauTrucToan3223;
+  const isCauTrucCongNghe8_7030 = resolvedFlags.isCauTrucCongNghe8_7030;
   const hasSeparateVdc = isKHTNMon || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030;
   const isNonKhtnSeparateVdc = isCauTrucToan8_5050 || isCauTrucCongNghe8_7030;
   const hasTL = Boolean(config.hasTuLuan);
@@ -2213,7 +2217,7 @@ export const exportToWord = async (options = {}) => {
       }
     }
 
-    if (config.hasTraLoiNgan && !isCauTrucCongNghe8_7030) {
+    if ((config.hasTraLoiNgan || (examConfig.isCauTruc4213 && getTotalY('traLoiNgan') > 0)) && !isCauTrucCongNghe8_7030) {
       const totalSA = getTotalY('traLoiNgan');
       // NÂNG CẤP: Dạng 3 giờ là câu hỏi ĐỘC LẬP, 1 câu = 1 noiDung + 1 dapAnDung
       if (totalSA > 0) {
@@ -2242,7 +2246,7 @@ export const exportToWord = async (options = {}) => {
           const diemP3 = sumCount('traLoiNgan','biet')*examConfig.diemMoiYP3 + sumCount('traLoiNgan','hieu')*examConfig.diemMoiYP3 + sumCount('traLoiNgan','vanDung')*examConfig.diemMoiYP3;
           const diemP3Str = String(diemP3).replace('.', ',');
           d3Title = `III. Trắc nghiệm trả lời ngắn (${diemP3Str} điểm).`;
-          d3Desc = ` Thí sinh trả lời từ câu 1 đến câu ${totalSA}.`;
+          d3Desc = ` Thí sinh trả lời từ câu ${startQ} đến câu ${endQ}.`;
         } else if (isMinistry) {
           d3Title = "PHẦN III. Câu trắc nghiệm trả lời ngắn.";
           d3Desc = ` Thí sinh trả lời từ câu ${startQ} đến câu ${endQ}.`;
@@ -2800,7 +2804,7 @@ export const exportToWord = async (options = {}) => {
 
 
     // ---------- DẠNG 3 / PHẦN III: ĐÁP ÁN TRẢ LỜI NGẮN ----------
-    if (config.hasTraLoiNgan && !isCauTrucCongNghe8_7030) {
+    if ((config.hasTraLoiNgan || (examConfig.isCauTruc4213 && getTotalY('traLoiNgan') > 0)) && !isCauTrucCongNghe8_7030) {
       const totalSA = getTotalY('traLoiNgan');
       if (totalSA > 0) {
         if (!isContinuousAK) globalAnswerIndex = 1;
@@ -3224,7 +3228,15 @@ export const exportToWord = async (options = {}) => {
         if (slotData?.hinhAnh) {
           const imgData = await fetchGraphImage(slotData.hinhAnh);
           if (imgData) {
-            const cauNum = isCauTrucCongNghe8_7030 ? (16 + i + 1) : (isCauTrucToan8_5050 ? (17 + i + 1) : (i + 1));
+            const cauNum = isCauTrucCongNghe8_7030
+              ? (16 + i + 1)
+              : isCauTrucToan8_5050
+                ? (17 + i + 1)
+                : isCauTrucToan3223
+                  ? (18 + i + 1)
+                  : examConfig.isCauTruc4213
+                    ? (isContinuousAK ? (22 + i + 1) : (i + 1))
+                    : (i + 1);
             answerKeyParagraphs.push(new Paragraph({
               children: [new TextRun({ text: `Hình minh họa Câu ${cauNum} (Tự luận):`, bold: true, italics: true, size: 20, font: "Times New Roman" })],
               spacing: { before: 80, after: 40 }
@@ -3657,10 +3669,8 @@ export const exportToWord = async (options = {}) => {
 
 // Export các hàm chuyên dụng theo từng chế độ
 export const exportToWordOMML = (options = {}) => {
-  const { examConfig } = useExamStore.getState();
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucKHTNVao10 = Boolean(examConfig?.isCauTrucKHTNVao10);
+  const { examConfig, examHeader, config } = useExamStore.getState();
+  const { isCauTrucCongNghe8_7030, isCauTrucToan8_5050, isCauTrucKHTNVao10 } = resolveExamStructureFlags(examHeader, examConfig, config);
   const defaultName = isCauTrucCongNghe8_7030
     ? "Ma_Tran_Dac_Ta_De_Cong_Nghe_8_7030_WordEquation.docx"
     : (isCauTrucToan8_5050
@@ -3672,10 +3682,8 @@ export const exportToWordOMML = (options = {}) => {
 };
 
 export const exportToWordLatexDocx = (options = {}) => {
-  const { examConfig } = useExamStore.getState();
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucKHTNVao10 = Boolean(examConfig?.isCauTrucKHTNVao10);
+  const { examConfig, examHeader, config } = useExamStore.getState();
+  const { isCauTrucCongNghe8_7030, isCauTrucToan8_5050, isCauTrucKHTNVao10 } = resolveExamStructureFlags(examHeader, examConfig, config);
   const defaultName = isCauTrucCongNghe8_7030
     ? "Ma_Tran_Dac_Ta_De_Cong_Nghe_8_7030_LaTeX.docx"
     : (isCauTrucToan8_5050

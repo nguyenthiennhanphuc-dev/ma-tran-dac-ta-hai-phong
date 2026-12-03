@@ -8,6 +8,7 @@ import SimilarQuestionModal from './SimilarQuestionModal';
 import BatchDeleteExamModal from './BatchDeleteExamModal';
 import { generateFullEquivalentExamPrompt } from '../utils/prompt_generator';
 import { parseExamDraft, extractHinhAnhFromText, autoDetectGraphMetadata } from './Step5_AIGenerator';
+import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 
 const MathText = ({ content }) => {
   if (!content) return null;
@@ -58,12 +59,14 @@ export default function Step4_GenerateExam() {
 
   const hasManualTLConfig = tuLuanConfig?.enabled && tuLuanConfig?.questions?.length > 0 && tuLuanConfig.questions.some(q => q.subItems?.length > 0);
 
-  const isKHTN = examHeader?.monHoc?.toLowerCase().includes('khoa học tự nhiên') || examHeader?.monHoc?.toLowerCase().includes('khtn');
-  const isCauTrucKHTNVao10 = examConfig?.isCauTrucKHTNVao10 || (!config.hasTuLuan && isKHTN && examConfig?.tongDiemP1 === 5.5);
-  const isCauTruc4213 = !isCauTrucKHTNVao10 && (examConfig?.isCauTruc4213 || isKHTN);
-  const isCauTrucToan3223 = Boolean(examConfig?.isCauTrucToan3223);
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  const {
+    isKHTNMon: isKHTN,
+    isCauTrucKHTNVao10,
+    isCauTruc4213,
+    isCauTrucToan3223,
+    isCauTrucToan8_5050,
+    isCauTrucCongNghe8_7030,
+  } = resolveExamStructureFlags(examHeader, examConfig, config);
 
   // State cho tính năng Xóa nhiều câu hỏi
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);

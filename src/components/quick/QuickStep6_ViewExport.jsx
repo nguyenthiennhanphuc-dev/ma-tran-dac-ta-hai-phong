@@ -8,6 +8,7 @@ import SimilarQuestionModal from '../SimilarQuestionModal';
 import BatchDeleteExamModal from '../BatchDeleteExamModal';
 import { generateFullEquivalentExamPrompt } from '../../utils/prompt_generator';
 import { parseExamDraft, extractHinhAnhFromText, autoDetectGraphMetadata } from './QuickStep5_AIGenerator';
+import { resolveExamStructureFlags } from '../../utils/examPromptHelper';
 
 const MathText = ({ content }) => {
   if (!content) return null;
@@ -378,10 +379,12 @@ export default function Step4_GenerateExam() {
     return result;
   })();
 
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucToan3223 = Boolean(examConfig?.isCauTrucToan3223);
-  const isCauTruc4213 = Boolean(examConfig?.isCauTruc4213);
+  const {
+    isCauTrucCongNghe8_7030,
+    isCauTrucToan8_5050,
+    isCauTrucToan3223,
+    isCauTruc4213,
+  } = resolveExamStructureFlags(examHeader, examConfig, config);
 
   const alphabet = ['a)', 'b)', 'c)', 'd)', 'e)', 'f)'];
 

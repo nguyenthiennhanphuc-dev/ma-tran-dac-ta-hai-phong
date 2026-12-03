@@ -284,3 +284,63 @@ export function assignQuestionsToSlots(questions = [], candidateSlots = []) {
 
   return { assignments, unmatched };
 }
+
+/**
+ * Chuẩn hóa các cờ cấu trúc đề theo môn học và nguyên tắc loại trừ lẫn nhau
+ * để tránh rò rỉ cờ cũ (vd: `isCauTrucCongNghe8_7030` dính chung với `isCauTruc4213`).
+ */
+export function resolveExamStructureFlags(examHeader = {}, examConfig = {}, config = {}) {
+  const monHoc = String(examHeader?.monHoc || examConfig?.monHoc || '');
+  const isMonKHTN = Boolean(
+    examConfig?.subject === 'khtn' ||
+    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khoa\s*hoc\s*tu\s*nhien|khtn/i.test(monHoc)
+  );
+  const isMonCongNghe = /công\s*nghệ|cong\s*nghe/i.test(monHoc);
+  const isMonToan = /toán|toan|đại\s*số|dai\s*so|hình\s*học|hinh\s*hoc|giải\s*tích|giai\s*tich/i.test(monHoc);
+
+  let isCauTrucKHTNVao10 = false;
+  let isCauTruc4213 = false;
+  let isCauTrucCongNghe8_7030 = false;
+  let isCauTrucToan8_5050 = false;
+  let isCauTrucToan3223 = false;
+
+  if (isMonKHTN) {
+    isCauTrucKHTNVao10 = Boolean(
+      examConfig?.isCauTrucKHTNVao10 ||
+      (!config?.hasTuLuan && Number(examConfig?.tongDiemP1) === 5.5) ||
+      (!config?.hasTuLuan && examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi))
+    );
+    const hasExact4213Points =
+      Number(examConfig?.tongDiemP1) === 4 &&
+      Number(examConfig?.tongDiemP2) === 2 &&
+      Number(examConfig?.tongDiemP3) === 1;
+    isCauTruc4213 = !isCauTrucKHTNVao10 && (
+      Boolean(examConfig?.isCauTruc4213) ||
+      hasExact4213Points ||
+      examConfig?.isCauTruc4213 !== false
+    );
+  } else if (isMonCongNghe) {
+    isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  } else if (isMonToan) {
+    isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
+    isCauTrucToan3223 = !isCauTrucToan8_5050 && Boolean(examConfig?.isCauTrucToan3223);
+  } else {
+    isCauTrucKHTNVao10 = Boolean(examConfig?.isCauTrucKHTNVao10);
+    isCauTruc4213 = !isCauTrucKHTNVao10 && Boolean(examConfig?.isCauTruc4213);
+    isCauTrucCongNghe8_7030 = !isCauTrucKHTNVao10 && !isCauTruc4213 && Boolean(examConfig?.isCauTrucCongNghe8_7030);
+    isCauTrucToan8_5050 = !isCauTrucKHTNVao10 && !isCauTruc4213 && !isCauTrucCongNghe8_7030 && Boolean(examConfig?.isCauTrucToan8_5050);
+    isCauTrucToan3223 = !isCauTrucKHTNVao10 && !isCauTruc4213 && !isCauTrucCongNghe8_7030 && !isCauTrucToan8_5050 && Boolean(examConfig?.isCauTrucToan3223);
+  }
+
+  return {
+    isKHTNMon: Boolean(isMonKHTN || isCauTruc4213 || isCauTrucKHTNVao10),
+    isCongNgheMon: Boolean(isMonCongNghe || isCauTrucCongNghe8_7030),
+    isToanMon: Boolean(isMonToan || isCauTrucToan8_5050 || isCauTrucToan3223),
+    isCauTrucKHTNVao10,
+    isCauTruc4213,
+    isCauTrucCongNghe8_7030,
+    isCauTrucToan8_5050,
+    isCauTrucToan3223,
+  };
+}
+

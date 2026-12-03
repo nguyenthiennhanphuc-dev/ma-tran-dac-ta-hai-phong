@@ -10,6 +10,7 @@ import {
   computePhaseBreakdown,
   buildKhungDe4213Text,
   assignQuestionsToSlots,
+  resolveExamStructureFlags,
 } from '../utils/examPromptHelper.js';
 
 let passed = 0;
@@ -194,5 +195,49 @@ const yccdMap = parseYccdBlocksForTopic(aiYccd, dvListSample);
 check(!yccdMap.has(0), 'Không đổ nhầm YCCĐ vào ĐVKT 0 câu hỏi');
 check(yccdMap.get(1)?.length === 1 && yccdMap.get(1)[0].includes('tốc độ'), 'Khớp đúng tên Bài 2 dù AI đánh số lại 1.');
 check(yccdMap.get(2)?.length === 1 && yccdMap.get(2)[0].includes('áp suất'), 'Khớp đúng tên Bài 3 dù AI thêm chú thích (Sau giữa kì)');
+
+console.log('\n=== TEST 5: resolveExamStructureFlags chống rò rỉ cờ cũ (bug Đúng/Sai 13-14, TLN 19-22, TL 17) ===');
+const pollutedKhtn = resolveExamStructureFlags(
+  { monHoc: 'KHTN 8' },
+  { isCauTruc4213: true, isCauTrucCongNghe8_7030: true, isCauTrucToan8_5050: true, isCauTrucToan3223: true },
+  { hasTuLuan: true, hasTraLoiNgan: true }
+);
+check(
+  pollutedKhtn.isCauTruc4213 === true &&
+  pollutedKhtn.isCauTrucCongNghe8_7030 === false &&
+  pollutedKhtn.isCauTrucToan8_5050 === false &&
+  pollutedKhtn.isCauTrucToan3223 === false,
+  'KHTN 8 dù dính cờ Công nghệ / Toán cũ vẫn ép chuẩn 4-2-1-3 (không bị 13-14 / 17 / mất Phần III)'
+);
+
+const pollutedEmptyHeader = resolveExamStructureFlags(
+  { monHoc: '' },
+  { isCauTruc4213: true, isCauTrucCongNghe8_7030: true },
+  { hasTuLuan: true, hasTraLoiNgan: true }
+);
+check(
+  pollutedEmptyHeader.isCauTruc4213 === true && pollutedEmptyHeader.isCauTrucCongNghe8_7030 === false,
+  'Khi monHoc rỗng mà cả isCauTruc4213 và isCauTrucCongNghe8_7030 đều true -> ưu tiên 4-2-1-3, tắt cờ Công nghệ'
+);
+
+const validCongNghe8 = resolveExamStructureFlags(
+  { monHoc: 'Công nghệ 8' },
+  { isCauTruc4213: true, isCauTrucCongNghe8_7030: true },
+  { hasTuLuan: true, hasTraLoiNgan: false }
+);
+check(
+  validCongNghe8.isCauTrucCongNghe8_7030 === true && validCongNghe8.isCauTruc4213 === false,
+  'Môn Công nghệ 8 bật chuẩn isCauTrucCongNghe8_7030 và tắt cờ 4-2-1-3'
+);
+
+const validToan8 = resolveExamStructureFlags(
+  { monHoc: 'Toán 8' },
+  { isCauTruc4213: true, isCauTrucToan8_5050: true, isCauTrucCongNghe8_7030: true },
+  { hasTuLuan: true, hasTraLoiNgan: true }
+);
+check(
+  validToan8.isCauTrucToan8_5050 === true && validToan8.isCauTruc4213 === false && validToan8.isCauTrucCongNghe8_7030 === false,
+  'Môn Toán 8 bật chuẩn isCauTrucToan8_5050, loại trừ các cờ môn khác'
+);
 
 console.log(`\n🎉 TẤT CẢ ${passed} KIỂM THỬ ĐỀU PASS 100%!\n`);

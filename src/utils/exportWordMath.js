@@ -3,6 +3,19 @@ import katex from 'katex';
 import { useExamStore, getTuLuanCauCount, getTopicTuLuanDiem } from '../store/useExamStore';
 import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel } from './specTableHelper';
 import { autoEncloseMath } from './latexToDocxMath';
+import { resolveExamStructureFlags } from './examPromptHelper';
+
+const normalizeMathExportConfig = (examHeader, examConfig, config) => {
+    const resolved = resolveExamStructureFlags(examHeader, examConfig, config);
+    return {
+        ...(examConfig || {}),
+        isCauTruc4213: resolved.isCauTruc4213,
+        isCauTrucKHTNVao10: resolved.isCauTrucKHTNVao10,
+        isCauTrucCongNghe8_7030: resolved.isCauTrucCongNghe8_7030,
+        isCauTrucToan8_5050: resolved.isCauTrucToan8_5050,
+        isCauTrucToan3223: resolved.isCauTrucToan3223,
+    };
+};
 
 const getFormatTLCau = (matrix, lvl) => {
     const storeState = useExamStore.getState();
@@ -732,7 +745,8 @@ const buildMatrixHelpers = (matrix, config, examConfig, examHeader) => {
 // ==========================================
 // 4. XUẤT BẢNG MA TRẬN DẠNG HTML
 // ==========================================
-const buildMatrixTable = (matrix, config, examConfig, examHeader) => {
+const buildMatrixTable = (matrix, config, rawExamConfig, examHeader) => {
+    const examConfig = normalizeMathExportConfig(examHeader, rawExamConfig, config);
     let matrixStt = 1;
     const h = buildMatrixHelpers(matrix, config, examConfig, examHeader);
     const { sumCount, getTopicSum, getTopicLevelCount, getLevelTotalItems, getLevelTotalQuestions,
@@ -1025,7 +1039,8 @@ const isNewMathStructure = (ec, c) => {
 // ==========================================
 // 5. XUẤT BẢNG ĐẶC TẢ DẠNG HTML
 // ==========================================
-const buildSpecTable = (matrix, config, examConfig, examHeader) => {
+const buildSpecTable = (matrix, config, rawExamConfig, examHeader) => {
+    const examConfig = normalizeMathExportConfig(examHeader, rawExamConfig, config);
     if (isNewMathStructure(examConfig, config)) {
         return buildNewMathSpecTable(matrix, config, examConfig, examHeader);
     }
@@ -1485,10 +1500,11 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
     // Gán lại module-level formatter để tất cả helper (parseLine, cleanAns, ...) đều dùng đúng chế độ
     formatTextWithMath = latexMode ? _formatTextLatex : _formatTextMathML;
 
-    const { matrix, config, examConfig, examHeader, examSlots, generatedExam } = useExamStore.getState();
+    const { matrix, config, examConfig: rawExamConfig, examHeader, examSlots, generatedExam } = useExamStore.getState();
+    const examConfig = normalizeMathExportConfig(examHeader, rawExamConfig, config);
 
     const hasTuLuan = config.hasTuLuan !== false;
-    const hasTraLoiNgan = config.hasTraLoiNgan !== false;
+    const hasTraLoiNgan = (config.hasTraLoiNgan !== false) || Boolean(examConfig.isCauTruc4213);
 
     const sumCount = (type, level) => matrix.reduce((sum, topic) => {
         return sum + (topic.donViKienThuc || []).reduce((s, dv) => s + (Number(dv[type]?.[level]) || 0), 0);

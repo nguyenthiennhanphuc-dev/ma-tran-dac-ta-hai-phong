@@ -6,6 +6,7 @@ import { biologyIndicators } from '../components/data/biologyIndicators';
 import { physicsIndicators } from '../components/data/physicsIndicators';
 import { geographyIndicators } from '../components/data/geographyIndicators';
 import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
+import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 
 // =============================================================================
 // HELPER: Phát hiện môn học hiện tại
@@ -332,9 +333,26 @@ export const useQuickStore = create(
     // =========================================================================
     // EXAM HEADER
     // =========================================================================
-    updateExamHeader: (field, value) => set((state) => ({
-      examHeader: { ...state.examHeader, [field]: value }
-    })),
+    updateExamHeader: (field, value) => set((state) => {
+      const nextHeader = { ...state.examHeader, [field]: value };
+      if (field === 'monHoc') {
+        const isCongNghe = /công\s*nghệ|cong\s*nghe/i.test(value || '');
+        const isKhtn = isKHTNSubject(value);
+        const isToan = isMathSubject(value);
+        return {
+          examHeader: nextHeader,
+          examConfig: {
+            ...state.examConfig,
+            isCauTruc4213: isKhtn ? (state.examConfig?.isCauTrucKHTNVao10 ? false : true) : false,
+            isCauTrucKHTNVao10: isKhtn ? Boolean(state.examConfig?.isCauTrucKHTNVao10) : false,
+            isCauTrucCongNghe8_7030: isCongNghe ? Boolean(state.examConfig?.isCauTrucCongNghe8_7030) : false,
+            isCauTrucToan8_5050: isToan ? Boolean(state.examConfig?.isCauTrucToan8_5050) : false,
+            isCauTrucToan3223: isToan ? Boolean(state.examConfig?.isCauTrucToan3223) : false,
+          }
+        };
+      }
+      return { examHeader: nextHeader };
+    }),
 
     // =========================================================================
     // LOCKED SLOTS
@@ -372,7 +390,15 @@ export const useQuickStore = create(
     setCauTrucDe: (tongDiemP1) => set((state) => {
       const isCauTruc4213 = String(tongDiemP1) === '4.01';
       const p1 = isCauTruc4213 ? 4.0 : (Number(tongDiemP1) || 3.0);
-      const newExamConfig = { ...state.examConfig, tongDiemP1: p1, isCauTruc4213 };
+      const newExamConfig = {
+        ...state.examConfig,
+        tongDiemP1: p1,
+        isCauTruc4213,
+        isCauTrucKHTNVao10: false,
+        isCauTrucCongNghe8_7030: false,
+        isCauTrucToan8_5050: false,
+        isCauTrucToan3223: false,
+      };
       const hasTLN = state.config.hasTraLoiNgan !== false;
       const hasTL = state.config.hasTuLuan;
 
@@ -1050,6 +1076,19 @@ export const useQuickStore = create(
           };
         }
         return persistedState;
+      },
+      onRehydrateStorage: () => (state) => {
+        if (state && state.examConfig) {
+          const flags = resolveExamStructureFlags(state.examHeader, state.examConfig, state.config);
+          state.examConfig = {
+            ...state.examConfig,
+            isCauTruc4213: flags.isCauTruc4213,
+            isCauTrucKHTNVao10: flags.isCauTrucKHTNVao10,
+            isCauTrucCongNghe8_7030: flags.isCauTrucCongNghe8_7030,
+            isCauTrucToan8_5050: flags.isCauTrucToan8_5050,
+            isCauTrucToan3223: flags.isCauTrucToan3223,
+          };
+        }
       }
     }
   )

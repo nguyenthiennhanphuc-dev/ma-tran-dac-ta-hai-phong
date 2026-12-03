@@ -7,6 +7,7 @@ import { khtnCompetencyGroupsByLop, khtnCompetencyGroups } from './data/khtnIndi
 import { formatGroupedLabels } from '../utils/labelUtils';
 import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, updateYccdForLevel } from '../utils/specTableHelper';
 import { suggestKhtnCode, formatYccdWithCode, KHTN_COMPETENCY_GROUPS, KHTN_CODE_MAP, getRowKhtnCode, LEVEL_ALLOWED_KHTN_CODES } from '../data/khtnCompetencyData';
+import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 
 export default function Step3_Specification() {
   const {
@@ -35,25 +36,15 @@ export default function Step3_Specification() {
 
   // NHIỆM VỤ 2: Kiểm tra môn (đồng bộ regex với Step2_MatrixBuilder)
   const isHoaMon = /hóa|hoá/i.test(examHeader?.monHoc || '');
-  const isToanMon = /toán|toan/i.test(examHeader?.monHoc || '');
   const isSinhMon = /sinh/i.test(examHeader?.monHoc || '');
-  const isCongNgheMon = /công\s*nghệ|cong\s*nghe/i.test(examHeader?.monHoc || '') || Boolean(examConfig?.isCauTrucCongNghe8_7030);
-  const isKHTNMon = Boolean(
-    examConfig.subject === 'khtn' || 
-    examConfig.isCauTruc4213 || 
-    examConfig.isCauTrucKHTNVao10 ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examHeader?.monHoc || '') ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examConfig?.monHoc || '')
-  );
-
-  const isCauTrucKHTNVao10 = Boolean(
-    examConfig?.isCauTrucKHTNVao10 ||
-    (!config.hasTuLuan && isKHTNMon && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
-    (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTNMon && !config.hasTuLuan)
-  );
-
-  const isCauTrucToan8_5050 = Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  const {
+    isKHTNMon,
+    isCongNgheMon,
+    isToanMon,
+    isCauTrucKHTNVao10,
+    isCauTrucToan8_5050,
+    isCauTrucCongNghe8_7030,
+  } = resolveExamStructureFlags(examHeader, examConfig, config);
   const hasSeparateVdc = Boolean(isKHTNMon || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030);
 
   // =======================================================================

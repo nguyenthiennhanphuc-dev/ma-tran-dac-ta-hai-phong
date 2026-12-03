@@ -1,6 +1,7 @@
 // src/components/BatchDeleteExamModal.jsx
 import React, { useState, useEffect, useMemo } from 'react';
 import { Trash2, X, Search, CheckSquare, Square, Lock, AlertCircle, CheckCircle2, Filter } from 'lucide-react';
+import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 
 export default function BatchDeleteExamModal({
   isOpen,
@@ -13,6 +14,7 @@ export default function BatchDeleteExamModal({
   lockedSlots = [],
   config = {},
   examConfig = {},
+  examHeader = {},
   onClearSlot,
   onClearMultipleSlots,
   onClearAllSlots,
@@ -21,8 +23,13 @@ export default function BatchDeleteExamModal({
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Xác định cấu trúc số phần cho tự luận
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  // Xác định cấu trúc số phần và quy tắc đánh số chuẩn hóa
+  const {
+    isCauTruc4213,
+    isCauTrucToan3223,
+    isCauTrucToan8_5050,
+    isCauTrucCongNghe8_7030,
+  } = resolveExamStructureFlags(examHeader, examConfig, config);
   const phanTL = isCauTrucCongNghe8_7030 ? 4 : (config.hasTraLoiNgan ? 4 : 3);
 
   // Thu thập danh sách toàn bộ câu hỏi trong khung đề
@@ -70,7 +77,7 @@ export default function BatchDeleteExamModal({
         ? `${slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '').trim()} ${yPreview ? `[${yPreview}]` : ''}`
         : yPreview;
 
-      const displayNumP2 = (examConfig.isCauTrucToan3223 || examConfig.isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? (12 + i + 1) : (i + 1);
+      const displayNumP2 = (isCauTruc4213 || isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? (12 + (isCauTruc4213 ? 4 : 0) + i + 1) : (i + 1);
       list.push({
         slotKey,
         partKey: 'phan2',
@@ -97,7 +104,7 @@ export default function BatchDeleteExamModal({
         ? `${slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '').trim()} ${slotData.dapAnDung ? `[Đ/A: ${slotData.dapAnDung}]` : ''}`
         : '';
 
-      const displayNumP3 = examConfig.isCauTrucToan8_5050 ? (13 + i + 1) : examConfig.isCauTrucToan3223 ? (14 + i + 1) : (i + 1);
+      const displayNumP3 = isCauTruc4213 ? (18 + i + 1) : isCauTrucToan8_5050 ? (13 + i + 1) : isCauTrucToan3223 ? (14 + i + 1) : (i + 1);
       list.push({
         slotKey,
         partKey: 'phan3',
@@ -128,14 +135,14 @@ export default function BatchDeleteExamModal({
         ? `${slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '').trim()} ${yPreview ? `[${yPreview}]` : ''}`
         : yPreview;
 
-      const displayNumP4 = isCauTrucCongNghe8_7030 ? (16 + i + 1) : examConfig.isCauTrucToan8_5050 ? (17 + i + 1) : examConfig.isCauTrucToan3223 ? (18 + i + 1) : (i + 1);
+      const displayNumP4 = isCauTrucCongNghe8_7030 ? (16 + i + 1) : isCauTrucToan8_5050 ? (17 + i + 1) : isCauTrucToan3223 ? (18 + i + 1) : isCauTruc4213 ? (22 + i + 1) : (i + 1);
       list.push({
         slotKey,
         partKey: 'phan4',
-        partLabel: isCauTrucCongNghe8_7030 ? 'Phần IV' : (examConfig.isCauTruc4213 ? 'Phần IV' : (config.hasTraLoiNgan ? 'Phần IV' : 'Phần III')),
+        partLabel: isCauTrucCongNghe8_7030 ? 'Phần IV' : (isCauTruc4213 ? 'Phần IV' : (config.hasTraLoiNgan ? 'Phần IV' : 'Phần III')),
         partName: 'Tự luận',
         qNum: displayNumP4,
-        title: isCauTrucCongNghe8_7030 ? `Câu ${displayNumP4} (Phần IV - Tự luận)` : `Câu ${displayNumP4} (${examConfig.isCauTruc4213 ? 'Phần IV' : 'Tự luận'})`,
+        title: isCauTrucCongNghe8_7030 ? `Câu ${displayNumP4} (Phần IV - Tự luận)` : `Câu ${displayNumP4} (${isCauTruc4213 ? 'Phần IV' : 'Tự luận'})`,
         topic: qChunk[0]?.topic || '',
         level: qChunk[0]?.level || '',
         data: slotData,

@@ -10,6 +10,7 @@ import { khtnAllIndicators } from '../components/data/khtnIndicators';
 import { suggestKhtnCode, getRowKhtnCode, detectPhanMon } from '../data/khtnCompetencyData';
 import { generateKhtnVao10Matrix, KHTN_VAO10_CONFIG, KHTN_VAO10_SAMPLE_TOPICS } from '../data/khtnVao10Data';
 import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
+import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 import {
   isTheoryOrRecognitionOnlyLesson,
   isBasicTheoryNoVanDung,
@@ -208,7 +209,16 @@ export const useExamStore = create(
         // Tự động kích hoạt cấu trúc KHTN 4-2-1-3 nếu người dùng nhập môn KHTN (và chưa chọn cấu trúc Vào 10)
         if (field === 'monHoc' && isKHTNSubject(value)) {
           if (state.examConfig?.isCauTrucKHTNVao10) {
-            return { examHeader: nextHeader };
+            return {
+              examHeader: nextHeader,
+              examConfig: {
+                ...state.examConfig,
+                isCauTruc4213: false,
+                isCauTrucToan3223: false,
+                isCauTrucToan8_5050: false,
+                isCauTrucCongNghe8_7030: false,
+              }
+            };
           }
           return {
             examHeader: nextHeader,
@@ -228,7 +238,23 @@ export const useExamStore = create(
               diemMoiYTuLuan: 1.0,
               isCauTruc4213: true,
               isCauTrucKHTNVao10: false,
+              isCauTrucToan3223: false,
+              isCauTrucToan8_5050: false,
+              isCauTrucCongNghe8_7030: false,
               tiLeNhanThuc: { biet: 40, hieu: 30, vanDung: 20, vanDungCao: 10 },
+            }
+          };
+        }
+        if (field === 'monHoc') {
+          return {
+            examHeader: nextHeader,
+            examConfig: {
+              ...state.examConfig,
+              isCauTruc4213: false,
+              isCauTrucKHTNVao10: false,
+              isCauTrucCongNghe8_7030: isCongNgheSubject(value) ? Boolean(state.examConfig?.isCauTrucCongNghe8_7030) : false,
+              isCauTrucToan3223: isMathSubject(value) ? Boolean(state.examConfig?.isCauTrucToan3223) : false,
+              isCauTrucToan8_5050: isMathSubject(value) ? Boolean(state.examConfig?.isCauTrucToan8_5050) : false,
             }
           };
         }
@@ -415,6 +441,8 @@ export const useExamStore = create(
               isCauTruc4213: false,
               isCauTrucKHTNVao10: true,
               isCauTrucToan3223: false,
+              isCauTrucToan8_5050: false,
+              isCauTrucCongNghe8_7030: false,
               tiLeNhanThuc: { biet: 40, hieu: 30, vanDung: 30, vanDungCao: 0 },
             }
           };
@@ -4582,6 +4610,17 @@ export const useExamStore = create(
           if (changed) {
             state.examHeader = h;
           }
+        }
+        if (state && state.examConfig) {
+          const flags = resolveExamStructureFlags(state.examHeader, state.examConfig, state.config);
+          state.examConfig = {
+            ...state.examConfig,
+            isCauTruc4213: flags.isCauTruc4213,
+            isCauTrucKHTNVao10: flags.isCauTrucKHTNVao10,
+            isCauTrucCongNghe8_7030: flags.isCauTrucCongNghe8_7030,
+            isCauTrucToan8_5050: flags.isCauTrucToan8_5050,
+            isCauTrucToan3223: flags.isCauTrucToan3223,
+          };
         }
       }
     }

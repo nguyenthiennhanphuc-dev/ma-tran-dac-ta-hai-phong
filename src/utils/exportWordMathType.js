@@ -1,6 +1,7 @@
 import { saveAs } from 'file-saver';
 import { exportToWord, generateWordDocxBlob } from './exportWord';
 import { useExamStore } from '../store/useExamStore';
+import { resolveExamStructureFlags } from './examPromptHelper';
 
 const REQUEST_TIMEOUT_MS = 90000; // 90 giây tối đa để đợi máy chủ Render khởi động lại
 
@@ -33,16 +34,12 @@ export async function exportToWordMathType(options = {}) {
   const storeState = useExamStore.getState();
   const examConfig = storeState.examConfig || {};
   const examHeader = storeState.examHeader || {};
-  const isCauTrucCongNghe8_7030 = Boolean(examConfig.isCauTrucCongNghe8_7030);
-  const isCauTrucToan8_5050 = Boolean(examConfig.isCauTrucToan8_5050);
-  const isCauTrucKHTNVao10 = Boolean(examConfig.isCauTrucKHTNVao10);
-  const isKHTNMon = Boolean(
-    examConfig.subject === 'khtn' ||
-    examConfig.isCauTruc4213 ||
-    examConfig.isCauTrucKHTNVao10 ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examHeader.monHoc || '') ||
-    /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examConfig.monHoc || '')
-  );
+  const {
+    isCauTrucCongNghe8_7030,
+    isCauTrucToan8_5050,
+    isCauTrucKHTNVao10,
+    isKHTNMon,
+  } = resolveExamStructureFlags(examHeader, examConfig, storeState.config);
 
   const defaultBaseName = isCauTrucCongNghe8_7030
     ? 'Ma_Tran_Dac_Ta_De_Cong_Nghe_8_7030'

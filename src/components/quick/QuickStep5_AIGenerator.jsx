@@ -6,7 +6,7 @@ import 'katex/dist/katex.min.css';
 import Latex from 'react-latex-next';
 import ClientGraph from '../ClientGraph';
 import { parseExamDraft, cleanYContent, mapTL4Draft } from '../../utils/examDraftParser';
-import { computePhaseBreakdown, assignQuestionsToSlots } from '../../utils/examPromptHelper';
+import { computePhaseBreakdown, assignQuestionsToSlots, resolveExamStructureFlags } from '../../utils/examPromptHelper';
 
 export { parseExamDraft };
 
@@ -174,6 +174,8 @@ function GraphPreview({ hinhAnh }) {
 // COMPONENT PHỤ: DraftQuestionCard
 // =============================================================================
 function DraftQuestionCard({ question, index, availableSlots, onPush, isSelected, onToggleSelect, onDelete }) {
+  const { examConfig, examHeader, config } = useExamStore();
+  const resolvedFlags = resolveExamStructureFlags(examHeader, examConfig, config);
   const [selectedSlot, setSelectedSlot] = useState(() => {
     if (question._fromSimilar && question._originalSlotKey) {
       const exists = availableSlots.some(s => s.key === question._originalSlotKey);
@@ -296,22 +298,20 @@ function DraftQuestionCard({ question, index, availableSlots, onPush, isSelected
       {(() => {
         const cleanNoidung = (text) => text ? text.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '') : '';
         const getPrefix = (loai, idx) => {
-           if (examConfig?.isCauTrucCongNghe8_7030) {
+           if (resolvedFlags.isCauTrucCongNghe8_7030) {
              if (loai === 1) return `Câu ${idx + 1}:`;
              if (loai === 2) return `Câu ${12 + idx + 1}:`;
              if (loai === 4) return `Câu ${16 + idx + 1}:`;
            }
-           if (examConfig?.isCauTrucToan3223) {
+           if (resolvedFlags.isCauTrucToan3223) {
              if (loai === 1) return `Câu ${idx + 1}:`;
              if (loai === 2) return `Câu ${12 + idx + 1}:`;
              if (loai === 3) return `Câu ${14 + idx + 1}:`;
              if (loai === 4) return `Câu ${18 + idx + 1}:`;
            }
-           if (!examConfig.isCauTruc4213) return `Câu ${idx + 1}:`;
-           if (loai === 1) return `I.${idx + 1}.`;
-           if (loai === 2) return `II.${idx + 1}.`;
-           if (loai === 3) return `III.${idx + 1}.`;
-           if (loai === 4) return `TL.${idx + 1}.`;
+           if (resolvedFlags.isCauTruc4213 || resolvedFlags.isCauTrucKHTNVao10) {
+             return `Câu ${question.soCau || (idx + 1)}:`;
+           }
            return `Câu ${idx + 1}:`;
         };
         return (
@@ -500,6 +500,7 @@ const chunkTL = (items) => {
 // =============================================================================
 export default function Step5_AIGenerator() {
   const { matrix, config, examConfig, tuLuanConfig, khtnConfig, examHeader, draftQuestions, setDraftQuestions, examSlots, pushToExamSlot, clearExamSlot } = useExamStore();
+  const resolvedStructure = resolveExamStructureFlags(examHeader, examConfig, config);
   const [examContent, setExamContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const [parseError, setParseError] = useState('');
@@ -511,10 +512,7 @@ export default function Step5_AIGenerator() {
   // LOGIC: TÙY CHỈNH CẤU TRÚC TỰ LUẬN TẠI BƯỚC 5
   // =========================================================================
   const defaultTuLuanGroups = useMemo(() => {
-    const isKHTN = examHeader?.monHoc?.toLowerCase().includes('khoa học tự nhiên') || examHeader?.monHoc?.toLowerCase().includes('khtn');
-    const isCauTrucToan3223 = Boolean(examConfig?.isCauTrucToan3223);
-    const isCauTrucCongNghe8_7030 = Boolean(examConfig?.isCauTrucCongNghe8_7030);
-    const isCauTruc4213 = !isCauTrucToan3223 && !isCauTrucCongNghe8_7030 && (examConfig?.isCauTruc4213 || isKHTN);
+    const { isCauTruc4213, isCauTrucToan3223, isCauTrucCongNghe8_7030 } = resolvedStructure;
 
     const tlItems = [];
     matrix.forEach((topic) => {
@@ -1987,12 +1985,12 @@ Giải thích: [Ngắn gọn]
                   <div key={group.id} className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
                     <div className="flex items-center gap-2 w-[100px] shrink-0">
                       <span className="font-bold text-slate-700 text-sm">
-                        {examConfig?.isCauTrucCongNghe8_7030
+                        {resolvedStructure.isCauTrucCongNghe8_7030
                           ? `Câu ${16 + index + 1}:`
-                          : examConfig?.isCauTrucToan3223 
-                          ? `Câu ${18 + index + 1}:` 
-                          : examConfig.isCauTruc4213 
-                          ? `TL.${index + 1}:` 
+                          : resolvedStructure.isCauTrucToan3223
+                          ? `Câu ${18 + index + 1}:`
+                          : resolvedStructure.isCauTruc4213
+                          ? `Câu ${22 + index + 1}:`
                           : `Câu ${index + 1}:`}
                       </span>
                       <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 text-xs font-bold rounded">
