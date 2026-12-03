@@ -198,7 +198,8 @@ export default function Step4_GenerateExam() {
                   diem: Number(sub.diem) || 0.5,
                   label: resolvedLabel,
                   qId: sub.qId || '',
-                  qLabel: sub.qLabel || ''
+                  qLabel: sub.qLabel || '',
+                  isNuaDauKi: Boolean(dv.isNuaDauKi)
                 });
               });
               return;
@@ -214,7 +215,8 @@ export default function Step4_GenerateExam() {
                 dvkt: dv.noiDung || '',
                 level: level === 'biet' ? 'Nhận biết' : level === 'hieu' ? 'Thông hiểu' : level === 'vanDung' ? 'Vận dụng' : 'Vận dụng cao',
                 diem: diemPerY,
-                label: resolvedLabel
+                label: resolvedLabel,
+                isNuaDauKi: Boolean(dv.isNuaDauKi)
               });
             }
             return;
@@ -224,7 +226,8 @@ export default function Step4_GenerateExam() {
             items.push({
               topic: topic.tenChuDe || 'Chưa nhập tên chủ đề',
               dvkt: dv.noiDung || '',
-              level: level === 'biet' ? 'Nhận biết' : level === 'hieu' ? 'Thông hiểu' : level === 'vanDung' ? 'Vận dụng' : 'Vận dụng cao'
+              level: level === 'biet' ? 'Nhận biết' : level === 'hieu' ? 'Thông hiểu' : level === 'vanDung' ? 'Vận dụng' : 'Vận dụng cao',
+              isNuaDauKi: Boolean(dv.isNuaDauKi)
             });
           }
         });
@@ -331,7 +334,8 @@ export default function Step4_GenerateExam() {
                 topic: topic.tenChuDe || 'Chưa nhập tên chủ đề',
                 dvkt: dv.noiDung || '',
                 level: levelLabels[key],
-                levelKey: key
+                levelKey: key,
+                isNuaDauKi: Boolean(dv.isNuaDauKi)
               });
             }
           });
@@ -351,7 +355,8 @@ export default function Step4_GenerateExam() {
                 topic: topic.tenChuDe || 'Chưa nhập tên chủ đề',
                 dvkt: dv.noiDung || '',
                 level: levelLabels[key],
-                levelKey: key
+                levelKey: key,
+                isNuaDauKi: Boolean(dv.isNuaDauKi)
               });
             }
           });
@@ -625,8 +630,13 @@ export default function Step4_GenerateExam() {
                 return (
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-slate-50 border-slate-200'}`}>
                     <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-blue-800">
-                        {`Câu ${qIndex + 1}.`}
+                      <span className="font-bold text-blue-800 inline-flex items-center gap-2 flex-wrap">
+                        <span>{`Câu ${qIndex + 1}.`}</span>
+                        {config.isCuoiKi && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${qChunk[0]?.isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                            {qChunk[0]?.isNuaDauKi ? 'Trước GK (25%)' : 'Sau GK (75%)'}
+                          </span>
+                        )}
                       </span>
                       <div className="flex items-center gap-2">
                         {slotData && (
@@ -741,9 +751,16 @@ export default function Step4_GenerateExam() {
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-orange-50/30 border-orange-200'}`}>
                     <div className="flex justify-between items-center font-bold text-orange-800 mb-3 border-b border-orange-200 pb-2">
                       <div className="flex-1 flex flex-col gap-1">
-                        <span>
-                          {(isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? `Câu ${12 + qIndex + 1}.` : isCauTruc4213 ? `Câu ${16 + qIndex + 1}.` : `Câu ${qIndex + 1}.`} 
+                        <span className="inline-flex items-center gap-2 flex-wrap">
+                          <span>
+                            {(isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? `Câu ${12 + qIndex + 1}.` : (isCauTruc4213 && config.isContinuousNumbering !== false) ? `Câu ${16 + qIndex + 1}.` : `Câu ${qIndex + 1}.`}
+                          </span>
                           <span className="text-sm font-normal text-slate-500 italic"> (Gồm {qChunk.length} ý)</span>
+                          {config.isCuoiKi && qChunk[0] && (
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${qChunk[0].isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                              {qChunk[0].isNuaDauKi ? 'Trước GK' : 'Sau GK'}
+                            </span>
+                          )}
                         </span>
                         {slotData?.noiDung && <span className="text-sm font-normal text-slate-700 mt-1">{slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '')}</span>}
                       </div>
@@ -889,8 +906,15 @@ export default function Step4_GenerateExam() {
                 return (
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-emerald-50/30 border-emerald-200'}`}>
                     <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-emerald-800">
-                        {isCauTrucToan8_5050 ? `Câu ${13 + qIndex + 1}.` : isCauTrucToan3223 ? `Câu ${14 + qIndex + 1}.` : isCauTruc4213 ? `Câu ${18 + qIndex + 1}.` : `Câu ${qIndex + 1}.`}
+                      <span className="font-bold text-emerald-800 inline-flex items-center gap-2 flex-wrap">
+                        <span>
+                          {isCauTrucToan8_5050 ? `Câu ${13 + qIndex + 1}.` : isCauTrucToan3223 ? `Câu ${14 + qIndex + 1}.` : (isCauTruc4213 && config.isContinuousNumbering !== false) ? `Câu ${18 + qIndex + 1}.` : `Câu ${qIndex + 1}.`}
+                        </span>
+                        {config.isCuoiKi && qChunk[0] && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${qChunk[0].isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                            {qChunk[0].isNuaDauKi ? 'Trước GK (25%)' : 'Sau GK (75%)'}
+                          </span>
+                        )}
                       </span>
                       <div className="flex items-center gap-2">
                         {slotData && (
@@ -1028,19 +1052,26 @@ export default function Step4_GenerateExam() {
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-purple-50/30 border-purple-200'}`}>
                     <div className="flex justify-between items-start mb-2">
                       <div className="flex-1 flex flex-col gap-1">
-                        <span className="font-bold text-purple-800">
-                          {isCauTrucCongNghe8_7030
-                            ? `Câu ${16 + qIndex + 1}.`
-                            : isCauTrucToan8_5050 
-                            ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${17 + qIndex + 1}.`) 
-                            : isCauTrucToan3223 
-                            ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${18 + qIndex + 1}.`) 
-                            : isCauTruc4213
-                            ? `Câu ${22 + qIndex + 1}.`
-                            : `Câu ${qIndex + 1}.`}
-                          <span className="text-sm font-normal text-red-600 ml-2">({qChunk.reduce((s, item) => s + (item.diem || 0), 0)} điểm)</span>
-                          {kienThucQ === 'hinh_hoc' && <span className="ml-2 text-xs font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">📐 Hình học</span>}
-                          {kienThucQ === 'dai_so'   && <span className="ml-2 text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">∑ Đại số</span>}
+                        <span className="font-bold text-purple-800 inline-flex items-center gap-2 flex-wrap">
+                          <span>
+                            {isCauTrucCongNghe8_7030
+                              ? `Câu ${16 + qIndex + 1}.`
+                              : isCauTrucToan8_5050 
+                              ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${17 + qIndex + 1}.`) 
+                              : isCauTrucToan3223 
+                              ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${18 + qIndex + 1}.`) 
+                              : (isCauTruc4213 && config.isContinuousNumbering !== false)
+                              ? `Câu ${22 + qIndex + 1}.`
+                              : `Câu ${qIndex + 1}.`}
+                          </span>
+                          <span className="text-sm font-normal text-red-600">({qChunk.reduce((s, item) => s + (item.diem || 0), 0)} điểm)</span>
+                          {config.isCuoiKi && qChunk[0] && (
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${qChunk[0].isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                              {qChunk[0].isNuaDauKi ? 'Trước GK (25%)' : 'Sau GK (75%)'}
+                            </span>
+                          )}
+                          {kienThucQ === 'hinh_hoc' && <span className="text-xs font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">📐 Hình học</span>}
+                          {kienThucQ === 'dai_so'   && <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">∑ Đại số</span>}
                         </span>
                         {slotData?.noiDung && <span className="text-sm font-normal text-slate-700 mt-1">{slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '')}</span>}
                       </div>

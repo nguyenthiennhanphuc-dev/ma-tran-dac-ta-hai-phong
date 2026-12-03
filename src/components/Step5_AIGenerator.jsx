@@ -6,7 +6,10 @@ import 'katex/dist/katex.min.css';
 import Latex from 'react-latex-next';
 import ClientGraph from './ClientGraph';
 import { getRowKhtnCode } from '../data/khtnCompetencyData';
-import { normalizeMathDelimiters } from '../utils/latexToDocxMath';
+import { parseExamDraft, cleanYContent, mapTL4Draft } from '../utils/examDraftParser';
+import { computePhaseBreakdown, buildKhungDe4213Text, assignQuestionsToSlots } from '../utils/examPromptHelper';
+
+export { parseExamDraft };
 
 // =============================================================================
 // [BƯỚC 1] TỪ ĐIỂN PHONG CÁCH RA ĐỀ
@@ -23,417 +26,6 @@ const MathText = ({ content }) => {
   return <Latex>{content}</Latex>;
 };
 
-// =============================================================================
-// HÀM BÓC TÁCH ĐỀ THI NHÁP: parseExamDraft(rawText)
-// =============================================================================
-export function parseExamDraft(rawText) {
-  const cleanLatexJunk = (text) => {
-    if (!text) return text;
-    let s = normalizeMathDelimiters(text);
-    return s
-      .replace(/\$\s*\\rightarrow\s*\$/g, '->')
-      .replace(/\$\s*->\s*\$/g, '->')
-      .replace(/\$\s*\\Rightarrow\s*\$/g, '=>')
-      .replace(/\$\s*=>\s*\$/g, '=>')
-      .replace(/\$\s*\\rightleftharpoons\s*\$/g, '<=>')
-      .replace(/\$\s*\^\\circ C\s*\$/g, '°C')
-      .replace(/\$\s*\\degree C\s*\$/g, '°C')
-      .replace(/\$\s*t\^o\s*\$/g, 't°')
-      .replace(/\$\s*t\^\\circ\s*\$/g, 't°')
-      .replace(/\[cite_start\]/g, '')
-      .replace(/\*\]/g, '')
-      .replace(/\[cite_end\]/g, '');
-  };
-
-  const results = [];
-
-  try {
-    if (!rawText || typeof rawText !== 'string' || rawText.trim() === '') {
-      return results;
-    }
-
-    let text = cleanLatexJunk(rawText);
-    text = text.replace(/\[cite_start\]/g, '').replace(/\*\]/g, '').replace(/\[cite_end\]/g, '');
-    const lines = text.split('\n');
-
-    const detectLoaiFromLine = (line) => {
-      const stripped = line.replace(/[\*\_\#\[\]\(\)]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-      if (/câu\s*\d+/i.test(stripped)) return -1;
-      if (stripped.length > 150) return -1;
-      if (/(?:loại\s*4|phần\s*(?:iv|4)\b|tự\s*luận)/i.test(stripped)) return 4;
-      if (/(?:loại\s*3|phần\s*(?:iii|3)\b|trả\s*lời\s*ngắn)/i.test(stripped)) return 3;
-      if (/(?:loại\s*2|phần\s*(?:ii|2)\b|đúng\s*[\/.]?\s*sai)/i.test(stripped)) return 2;
-      if (/(?:loại\s*1|phần\s*(?:i|1)\b|nhiều\s*(?:lựa\s*chọn|phương\s*án)|trắc\s*nghiệm\s*nhiều)/i.test(stripped)) return 1;
-      return -1;
-    };
-
-    const cauRegex = /^\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b(?:\s*\([^)]*\))*(?:\s*[:.\)\]])?(?:\*\*|__)?/i;
-
-    let currentLoai = 1;
-    const blocks = [];
-    let currentBlock = null;
-
-    for (const line of lines) {
-      const detectedLoai = detectLoaiFromLine(line);
-      if (detectedLoai > 0) {
-        currentLoai = detectedLoai;
-        continue;
-      }
-
-      const cauMatch = line.match(cauRegex);
-      if (cauMatch) {
-        if (currentBlock) blocks.push(currentBlock);
-        currentBlock = { loai: currentLoai, soCau: cauMatch[1], lines: [line] };
-        continue;
-      }
-
-      if (currentBlock) currentBlock.lines.push(line);
-    }
-
-    if (currentBlock) blocks.push(currentBlock);
-
-    for (const block of blocks) {
-      const blockText = '\n' + block.lines.join('\n');
-      let loai = block.loai;
-
-      // Auto-correct Loại 1 -> Loại 2 if the answer explicitly shows True/False format (e.g. a-Đ, b-S)
-      const hasTFAnswerA = /(?:^|\n|\s)(?:a|ý a)\s*[-:]\s*(?:Đ|S|True|False|Đúng|Sai)(?:\s|,|\.|;|\||$)/i.test(blockText);
-      const hasTFAnswerB = /(?:^|\n|\s)(?:b|ý b)\s*[-:]\s*(?:Đ|S|True|False|Đúng|Sai)(?:\s|,|\.|;|\||$)/i.test(blockText);
-      if (loai === 1 && hasTFAnswerA && hasTFAnswerB) {
-        loai = 2;
-      }
-
-      try {
-        let parsed = [];
-        if (loai === 1) parsed = parseLoai1(blockText);
-        else if (loai === 2) parsed = parseLoai2(blockText);
-        else if (loai === 3) parsed = parseLoai3(blockText); // ĐÃ NÂNG CẤP BÓC TÁCH LOẠI 3
-        else if (loai === 4) parsed = parseLoai4(blockText);
-
-        if (parsed.length > 0) {
-          results.push(...parsed);
-        } else {
-          // Fallback
-          const hasABCD = /(?:^|\n)\s*(?:\*\*|__)?A[.)]\s*/i.test(blockText) &&
-            /(?:^|\n)\s*(?:\*\*|__)?B[.)]\s*/i.test(blockText);
-          const hasAbcd = extractY(blockText, 'a', 'b') && extractY(blockText, 'b', 'c');
-          const hasDiem = /\|\|\s*[0-9.,]+/.test(blockText);
-
-          if (loai !== 1 && hasABCD) parsed = parseLoai1(blockText);
-          else if (loai !== 4 && hasDiem) parsed = parseLoai4(blockText);
-          else if (loai !== 2 && hasAbcd) parsed = parseLoai2(blockText);
-
-          if (parsed.length > 0) {
-            parsed.forEach(q => { q.loaiCauHoi = loai; });
-            results.push(...parsed);
-          }
-        }
-      } catch (e) {
-        console.error('[parseExamDraft] Lỗi parse Câu ' + block.soCau + ' (Loại ' + loai + '):', e);
-      }
-    }
-
-  } catch (error) {
-    console.error('parseExamDraft: Lỗi khi bóc tách đề thi ->', error);
-  }
-
-  return results;
-}
-
-// -----------------------------------------------------------------------------
-// LOẠI 1: TRẮC NGHIỆM NHIỀU LỰA CHỌN (A, B, C, D)
-// -----------------------------------------------------------------------------
-function parseLoai1(text) {
-  const questions = [];
-  const parts = text.split(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*\d+\b(?:\s*\([^)]*\))*(?:\s*[:.\)])?(?:\*\*|__)?/gi);
-  const soCauMatches = text.match(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b/gi) || [];
-
-  parts.forEach((p, index) => {
-    if (!p.trim() || index === 0) return;
-    try {
-      const matchLabel = soCauMatches[index - 1];
-      const soCau = matchLabel ? matchLabel.match(/\d+/)[0] : '';
-
-      let noiDung = p;
-      let prefix = '';
-      const metaMatch = noiDung.match(/^\s*\(([^)]*)\)\s*[:.]?\s*/i);
-      if (metaMatch) {
-        prefix = `[${metaMatch[1]}] `;
-        noiDung = noiDung.replace(metaMatch[0], '');
-      }
-
-      const noiDungMatch = noiDung.match(/^([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?A[.\)]\s*)/i);
-      noiDung = noiDungMatch ? prefix + noiDungMatch[1].trim() : prefix + noiDung.trim();
-
-      const dapAnA = p.match(/(?:^|\n)\s*(?:\*\*|__)?A[.\)]\s*(?:\*\*|__)?\s*([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?B[.\)]\s*)/i)?.[1]?.trim() || '';
-      const dapAnB = p.match(/(?:^|\n)\s*(?:\*\*|__)?B[.\)]\s*(?:\*\*|__)?\s*([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?C[.\)]\s*)/i)?.[1]?.trim() || '';
-      const dapAnC = p.match(/(?:^|\n)\s*(?:\*\*|__)?C[.\)]\s*(?:\*\*|__)?\s*([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?D[.\)]\s*)/i)?.[1]?.trim() || '';
-      const dapAnD = p.match(/(?:^|\n)\s*(?:\*\*|__)?D[.\)]\s*(?:\*\*|__)?\s*([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?Đáp án)/i)?.[1]?.trim() || '';
-
-      const dapAnDung = p.match(/(?:^|\n)\s*(?:\*\*|__)?Đáp án(?: đúng)?\s*[:.\)]\s*(?:\*\*|__)?\s*([^\n]+)/i)?.[1]?.trim() || '';
-      const giaiThichMatch = p.match(/(?:^|\n)\s*(?:\*\*|__)?Giải thích\s*[:.\)]\s*(?:\*\*|__)?\s*([\s\S]*)$/i);
-      const giaiThich = giaiThichMatch ? giaiThichMatch[1].trim() : '';
-
-      if (noiDung) {
-        questions.push({ loaiCauHoi: 1, soCau, noiDung, dapAnA, dapAnB, dapAnC, dapAnD, dapAnDung, giaiThich });
-      }
-    } catch (e) { console.error('Lỗi parse Loại 1:', e); }
-  });
-  return questions;
-}
-
-const Y_MARKER = (letter) =>
-  new RegExp(`(?:^|\\n)\\s*(?:\\*\\*|__)?(?:[\\*\\-\\+]\\s*)?(?:Ý\\s+|Câu\\s+)?(?:\\*\\*|__)?${letter}(?:\\)|\\.|:)\\s*(?:\\*\\*|__)?\\s*(?:\\([^)]*\\)\\s*)?`, 'i');
-
-const Y_LOOK = (letter) =>
-  `(?:^|\\n)\\s*(?:\\*\\*|__)?(?:[\\*\\-\\+]\\s*)?(?:Ý\\s+|Câu\\s+)?(?:\\*\\*|__)?${letter}(?:\\)|\\.|:)`;
-
-function extractY(p, letter, nextLetter) {
-  const markerRx = Y_MARKER(letter);
-  const markerMatch = p.match(markerRx);
-  if (!markerMatch) return '';
-
-  const startIdx = p.search(markerRx) + markerMatch[0].length;
-  const remaining = p.slice(startIdx);
-
-  const answerBoundaryRx = /(?:^|\n|\s)\*\*\s*(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án|Trả lời|Hướng dẫn giải|Hướng dẫn chấm|Hướng dẫn|Giải thích)[^*]*\*\*|(?:^|\n)\s*(?:\*\*|__)?(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án|Trả lời|Hướng dẫn giải|Hướng dẫn chấm|Giải thích)\s*[:.)\]]?\s*(?:\*\*|__)?/i;
-
-  let content;
-  if (nextLetter) {
-    const lookaheadRx = new RegExp(Y_LOOK(nextLetter), 'i');
-    const endIdx = remaining.search(lookaheadRx);
-    content = endIdx >= 0 ? remaining.slice(0, endIdx).trim() : remaining.trim();
-  } else {
-    const endIdx = remaining.search(answerBoundaryRx);
-    content = endIdx >= 0 ? remaining.slice(0, endIdx).trim() : remaining.trim();
-    return content;
-  }
-
-  const answerIdx = content.search(answerBoundaryRx);
-  if (answerIdx >= 0) content = content.slice(0, answerIdx).trim();
-
-  return content;
-}
-
-// -----------------------------------------------------------------------------
-// LOẠI 2: TRẮC NGHIỆM ĐÚNG/SAI
-// -----------------------------------------------------------------------------
-function parseLoai2(text) {
-  const questions = [];
-  const parts = text.split(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*\d+\b(?:\s*\([^)]*\))*(?:\s*[:.\)])?(?:\*\*|__)?/gi);
-  const soCauMatches = text.match(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b/gi) || [];
-
-  parts.forEach((p, index) => {
-    if (!p.trim() || index === 0) return;
-    try {
-      const matchLabel = soCauMatches[index - 1];
-      const soCau = matchLabel ? matchLabel.match(/\d+/)[0] : '';
-
-      let noiDung = '';
-      const yAMarker = Y_MARKER('a');
-      const yAMatchResult = p.match(yAMarker);
-      if (yAMatchResult) {
-        const yAStart = p.search(yAMarker);
-        if (yAStart > 0) {
-          noiDung = p.substring(0, yAStart).trim();
-        }
-      }
-
-      const yA = extractY(p, 'a', 'b');
-      const yB = extractY(p, 'b', 'c');
-      const yC = extractY(p, 'c', 'd');
-      const yD = extractY(p, 'd', null);
-
-      const dapAnDung = p.match(/(?:^|\n)\s*(?:\*\*|__)?Đáp án(?: đúng)?\s*[:.\)]\s*(?:\*\*|__)?\s*([^\n]+)/i)?.[1]?.trim() || '';
-      const giaiThichMatch = p.match(/(?:^|\n)\s*(?:\*\*|__)?Giải thích\s*[:.\)]\s*(?:\*\*|__)?\s*([\s\S]*)$/i);
-      const giaiThich = giaiThichMatch ? giaiThichMatch[1].trim() : '';
-
-      if (yA || yB || yC || yD) {
-        questions.push({ loaiCauHoi: 2, soCau, noiDung, yA, yB, yC, yD, dapAnDung, giaiThich });
-      }
-    } catch (e) { console.error('Lỗi parse Loại 2:', e); }
-  });
-  return questions;
-}
-
-// -----------------------------------------------------------------------------
-// LOẠI 3: TRẢ LỜI NGẮN — ĐÃ NÂNG CẤP ĐỘC LẬP TỪNG CÂU (KHÔNG a,b,c,d)
-// -----------------------------------------------------------------------------
-function parseLoai3(text) {
-  const questions = [];
-  const parts = text.split(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*\d+\b(?:\s*\([^)]*\))*(?:\s*[:.\)])?(?:\*\*|__)?/gi);
-  const soCauMatches = text.match(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b/gi) || [];
-
-  parts.forEach((p, index) => {
-    if (!p.trim() || index === 0) return;
-    try {
-      const matchLabel = soCauMatches[index - 1];
-      const soCau = matchLabel ? matchLabel.match(/\d+/)[0] : '';
-
-      let noiDung = p;
-      let prefix = '';
-      const metaMatch = noiDung.match(/^\s*\(([^)]*)\)\s*[:.]?\s*/i);
-      if (metaMatch) {
-        prefix = `[${metaMatch[1]}] `;
-        noiDung = noiDung.replace(metaMatch[0], '');
-      }
-
-      // Cắt bỏ phần Đáp án, Giải thích bị dính vào nội dung
-      const noiDungMatch = noiDung.match(/^([\s\S]*?)(?=(?:^|\n)\s*(?:\*\*|__)?(?:Đáp án|Trả lời|Giải thích))/i);
-      noiDung = noiDungMatch ? prefix + noiDungMatch[1].trim() : prefix + noiDung.trim();
-
-      const dapAnDung = p.match(/(?:^|\n)\s*(?:\*\*|__)?Đáp án(?: đúng)?\s*[:.\)]\s*(?:\*\*|__)?\s*([^\n]+)/i)?.[1]?.trim() || '';
-      const giaiThichMatch = p.match(/(?:^|\n)\s*(?:\*\*|__)?Giải thích\s*[:.\)]\s*(?:\*\*|__)?\s*([\s\S]*)$/i);
-      const giaiThich = giaiThichMatch ? giaiThichMatch[1].trim() : '';
-
-      if (noiDung) {
-        questions.push({ loaiCauHoi: 3, soCau, noiDung, dapAnDung, giaiThich });
-      }
-    } catch (e) { console.error('Lỗi parse Loại 3:', e); }
-  });
-  return questions;
-}
-
-// -----------------------------------------------------------------------------
-// LOẠI 4: TỰ LUẬN — hỗ trợ cả câu 1 ý và câu nhiều ý (a, b, c)
-// -----------------------------------------------------------------------------
-function parseLoai4(text) {
-  const questions = [];
-
-  // Pre-scan: extract Kiến thức from câu headers before the split removes them
-  const kienThucMap = {};
-  const _hdrRx = /(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b\s*\(([^)]+)\)/gi;
-  let _hm;
-  while ((_hm = _hdrRx.exec(text)) !== null) {
-    const _ktm = _hm[2].match(/Ki[eê]n\s*th[uứ]c:\s*([^,)]+)/i);
-    if (_ktm) {
-      const _v = _ktm[1].trim();
-      if (/h.nh/i.test(_v)) kienThucMap[_hm[1]] = 'hinh_hoc';
-      else if (/[đd].i\s*s/i.test(_v)) kienThucMap[_hm[1]] = 'dai_so';
-    }
-  }
-
-  const parts = text.split(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*\d+\b(?:\s*\([^)]*\))*(?:\s*[:.\)])?(?:\*\*|__)?/gi);
-  const soCauMatches = text.match(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*|__)?Câu\s*(\d+)\b/gi) || [];
-
-  // Strip metadata "(Mức độ: ..., Mã năng lực: ...)" khỏi nội dung ý
-  const stripMeta = (s) => s ? s.replace(/\s*\([^)]*(?:Mức độ|Mã năng lực)[^)]*\)\s*:?\s*/gi, '').trim() : '';
-
-  const calcDiem = (block) => {
-    if (!block) return '';
-    let total = 0;
-    block.split('\n').forEach(line => {
-      const pm = line.match(/\|\|\s*([0-9.,]+)/);
-      if (pm) { total += parseFloat(pm[1].replace(',', '.')) || 0; return; }
-      const pa = line.match(/\(([0-9.,]+)\s*(?:điểm|đ)?\)\s*$/);
-      if (pa) total += parseFloat(pa[1].replace(',', '.')) || 0;
-    });
-    return total > 0 ? (Math.round(total * 100) / 100).toString() : '';
-  };
-
-  const answerBdRx = /(?:^|\n)\s*(?:\*\*|__)?(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án(?:\s+ý\s+[a-c])?|Hướng dẫn giải|Hướng dẫn chấm)\s*[:.\)]?(?:\*\*|__)?\s*/i;
-  const giaiThichRx = /(?:^|\n)\s*(?:\*\*|__)?Giải thích\s*[:.\)]\s*(?:\*\*|__)?\s*([\s\S]*)$/i;
-
-  parts.forEach((p, index) => {
-    if (!p.trim() || index === 0) return;
-    try {
-      const matchLabel = soCauMatches[index - 1];
-      const soCau = matchLabel ? matchLabel.match(/\d+/)[0] : '';
-
-      // Phát hiện các ý a), b), c) trong block — dùng để tách multi-ý
-      const yRx = /(?:^|\n)[ \t]*(?:\*\*|__)?([a-c])\)[ \t]+/g;
-      const ySegments = [];
-      let sm, lastEnd = 0, lastLabel = null;
-      let firstYIndex = -1;
-      while ((sm = yRx.exec(p)) !== null) {
-        if (firstYIndex === -1) firstYIndex = sm.index;
-        if (lastLabel !== null) {
-          ySegments.push({ label: lastLabel, content: p.substring(lastEnd, sm.index) });
-        }
-        lastLabel = sm[1];
-        lastEnd = sm.index + sm[0].length;
-      }
-      if (lastLabel !== null) ySegments.push({ label: lastLabel, content: p.substring(lastEnd) });
-
-      if (ySegments.length >= 2) {
-        // Multi-ý: parse từng ý riêng — capture intro text before first a)
-        const multiYIntro = firstYIndex > 0 ? stripMeta(p.substring(0, firstYIndex).trim()) : '';
-        const result = { loaiCauHoi: 4, soCau, noiDung: multiYIntro, kienThuc: kienThucMap[soCau] || '' };
-        let totalDiem = 0;
-        let giaiThich = '';
-
-        ySegments.forEach(({ label, content }) => {
-          const L = label.toUpperCase();
-
-          // Tách giải thích (lấy từ ý cuối cùng)
-          const gtMatch = content.match(giaiThichRx);
-          if (gtMatch && !giaiThich) giaiThich = gtMatch[1].trim();
-          const cleanContent = gtMatch ? content.substring(0, content.search(giaiThichRx)).trim() : content.trim();
-
-          // Tách nội dung ý và đáp án ý
-          const bdIdx = cleanContent.search(answerBdRx);
-          let yNoiDung = bdIdx >= 0 ? cleanContent.substring(0, bdIdx).trim() : cleanContent;
-          let yAnswerPart = bdIdx >= 0 ? cleanContent.substring(bdIdx).trim() : '';
-
-          let yDapAn = yAnswerPart.replace(/^\s*(?:\*\*|__)?(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án(?:\s+ý\s+[a-c])?|Hướng dẫn giải|Hướng dẫn chấm)\s*[:.\)]?(?:\*\*|__)?\s*/i, '').trim();
-
-          yNoiDung = stripMeta(yNoiDung);
-          const yDiem = calcDiem(yDapAn);
-          totalDiem += parseFloat(yDiem) || 0;
-
-          result[`y${L}`] = yNoiDung;
-          result[`dapAn${L}`] = yDapAn;
-          result[`diem${L}`] = yDiem;
-        });
-
-        result.diem = totalDiem > 0 ? (Math.round(totalDiem * 100) / 100).toString() : '';
-        result.giaiThich = giaiThich;
-        if (result.yA) questions.push(result);
-
-      } else {
-        // Single-ý: logic cũ, chỉ bổ sung stripMeta
-        const boundaryIndex = p.search(answerBdRx);
-        let noiDung = boundaryIndex >= 0 ? p.substring(0, boundaryIndex).trim() : p.trim();
-        let answerPart = boundaryIndex >= 0 ? p.substring(boundaryIndex).trim() : '';
-
-        noiDung = stripMeta(noiDung);
-
-        let dapAn = answerPart.replace(/^\s*(?:\*\*|__)?(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án(?:\s+ý\s+[a-c])?|Hướng dẫn giải|Hướng dẫn chấm)\s*[:.\)]?(?:\*\*|__)?\s*/i, '').trim();
-        const gtIdx2 = dapAn.search(/(?:^|\n)\s*(?:\*\*|__)?Giải thích\s*[:.\)]/i);
-        if (gtIdx2 >= 0) dapAn = dapAn.substring(0, gtIdx2).trim();
-        const diem = calcDiem(dapAn);
-        const gtMatch2 = answerPart.match(giaiThichRx) || p.match(giaiThichRx);
-        const giaiThich = gtMatch2 ? gtMatch2[1].trim() : '';
-
-        if (noiDung) questions.push({ loaiCauHoi: 4, soCau, noiDung, dapAn: dapAn || answerPart, diem, giaiThich, kienThuc: kienThucMap[soCau] || '' });
-      }
-    } catch (e) { console.error('Lỗi parse Loại 4:', e); }
-  });
-  return questions;
-}
-
-// Helper: map draft TL question sang cấu trúc slot Step4
-// - Multi-ý (có yB): dùng yA/yB/yC, dapAnA/B/C, diemA/B/C
-// - Single-ý: đưa noiDung → yA, dapAn → dapAnA
-function mapTL4Draft(q) {
-  const isMulti = Boolean(q.yB);
-  return {
-    loaiCauHoi: 4,
-    noiDung: q.noiDung || '',
-    yA: isMulti ? (q.yA || '') : (q.noiDung || q.yA || ''),
-    dapAnA: isMulti ? (q.dapAnA || '') : (q.dapAn || q.dapAnA || ''),
-    diemA: isMulti ? (q.diemA || '') : (q.diem || q.diemA || ''),
-    yB: q.yB || '',
-    dapAnB: q.dapAnB || '',
-    diemB: q.diemB || '',
-    yC: q.yC || '',
-    dapAnC: q.dapAnC || '',
-    diemC: q.diemC || '',
-    giaiThich: q.giaiThich || '',
-    kienThuc: q.kienThuc || '',
-  };
-}
-
 const LOAI_LABELS = { 1: 'Trắc nghiệm', 2: 'Trắc nghiệm Đúng/Sai', 3: 'Trả lời ngắn', 4: 'Tự luận' };
 const LOAI_COLORS = {
   1: 'bg-blue-100 text-blue-800 border-blue-300',
@@ -441,19 +33,6 @@ const LOAI_COLORS = {
   3: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   4: 'bg-purple-100 text-purple-800 border-purple-300',
 };
-
-function cleanYContent(text) {
-  if (!text) return text;
-  const inlineRx = /\s*\*\*\s*(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án|Trả lời|Hướng dẫn giải|Hướng dẫn chấm|Hướng dẫn|Giải thích)/i;
-  const newlineRx = /\n\s*(?:\*\*|__)?(?:Đáp án đúng và biểu điểm|Đáp án đúng|Đáp án|Trả lời|Hướng dẫn giải|Hướng dẫn chấm|Giải thích)\s*[:.)\]]?\s*(?:\*\*|__)?/i;
-  const idx1 = text.search(inlineRx);
-  const idx2 = text.search(newlineRx);
-  let cutIdx = -1;
-  if (idx1 >= 0 && idx2 >= 0) cutIdx = Math.min(idx1, idx2);
-  else if (idx1 >= 0) cutIdx = idx1;
-  else if (idx2 >= 0) cutIdx = idx2;
-  return cutIdx >= 0 ? text.slice(0, cutIdx).trim() : text;
-}
 
 // =============================================================================
 // FALLBACK: TỰ ĐỘNG PHÁT HIỆN HÀM SỐ → TẠO METADATA ĐỒ THỊ CHO MATPLOTLIB
@@ -858,7 +437,7 @@ function DraftQuestionCard({ question, index, availableSlots, onPush, isSelected
 // COMPONENT CHÍNH: Step5_AIGenerator
 // =============================================================================
 export default function Step5_AIGenerator() {
-  const { matrix, config, examConfig, tuLuanConfig, examHeader, khtnConfig, draftQuestions, setDraftQuestions, examSlots, pushToExamSlot, updateExamSlot } = useExamStore();
+  const { matrix, config, examConfig, tuLuanConfig, examHeader, khtnConfig, draftQuestions, setDraftQuestions, examSlots, pushToExamSlot, clearExamSlot } = useExamStore();
   const [examContent, setExamContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const [parseError, setParseError] = useState('');
@@ -873,6 +452,13 @@ export default function Step5_AIGenerator() {
   const isCongNgheMonCurrent = /công\s*nghệ|cong\s*nghe/i.test(monHocCurrent);
   const isToanMonCurrent = /toán|toan/i.test(monHocCurrent);
 
+  const isKHTNCurrent = isKHTNMonCurrent || examConfig?.subject === 'khtn' || examConfig?.isCauTruc4213 || examConfig?.isCauTrucKHTNVao10;
+  const isCauTrucKHTNVao10Current = Boolean(
+    examConfig?.isCauTrucKHTNVao10 ||
+    (!config.hasTuLuan && isKHTNCurrent && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
+    (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTNCurrent && !config.hasTuLuan)
+  );
+  const isCauTruc4213Current = isKHTNCurrent && !isCauTrucKHTNVao10Current && (examConfig?.isCauTruc4213 !== false);
   const isCauTrucToan3223 = isToanMonCurrent && Boolean(examConfig?.isCauTrucToan3223);
   const isCauTrucToan8_5050 = isToanMonCurrent && Boolean(examConfig?.isCauTrucToan8_5050);
   const isCauTrucCongNghe8_7030 = isCongNgheMonCurrent && Boolean(examConfig?.isCauTrucCongNghe8_7030);
@@ -906,18 +492,37 @@ export default function Step5_AIGenerator() {
       prompt = `Bạn là một chuyên gia ra đề thi tuyển sinh vào lớp 10 THPT xuất sắc. Dựa vào TÀI LIỆU SÁCH GIÁO KHOA/BÀI GIẢNG tôi đính kèm, hãy biên soạn một ĐỀ THI TUYỂN SINH VÀO LỚP 10 THPT MÔN KHOA HỌC TỰ NHIÊN (CHUẨN QUYẾT ĐỊNH 1038/QĐ-SGDĐT HẢI PHÒNG - THỜI GIAN LÀM BÀI: 60 PHÚT - 100% TRẮC NGHIỆM GỒM 40 LỆNH HỎI) BÁM SÁT MA TRẬN BẢN ĐẶC TẢ YÊU CẦU CẦN ĐẠT VÀ KHUNG ĐỀ KIỂM TRA.\n`;
     } else if (isCauTruc4213) {
       const isCuoiKi2575 = config.isCuoiKi === '25-75';
-      prompt = `Bạn là một chuyên gia ra đề thi môn Khoa học tự nhiên cấp THCS xuất sắc, am hiểu sâu sắc Chương trình GDPT 2018. Dựa vào TÀI LIỆU SÁCH GIÁO KHOA/BÀI GIẢNG tôi đính kèm, hãy biên soạn một ĐỀ KIỂM TRA ĐÁNH GIÁ NĂNG LỰC MÔN KHOA HỌC TỰ NHIÊN ${gradeName} (${isCuoiKi2575 ? 'ĐỀ KIỂM TRA CUỐI HỌC KÌ: 25% TRƯỚC GIỮA KÌ - 75% SAU GIỮA KÌ' : 'ĐỀ KIỂM TRA ĐỊNH KÌ'} - CHUẨN CÔNG VĂN 4956/BGDĐT - CƠ CẤU 4 - 2 - 1 - 3 - THỜI GIAN LÀM BÀI: 60/90 PHÚT - TỔNG 10,0 ĐIỂM - 25 CÂU HỎI LỚN) BÁM SÁT MA TRẬN BẢN ĐẶC TẢ YÊU CẦU CẦN ĐẠT VÀ KHUNG ĐỀ KIỂM TRA.
+      const hasPhaseSplit = Boolean(config.isCuoiKi);
+      const { dau, sau } = computePhaseBreakdown(matrix, examConfig, config, hasManualTLConfig, tuLuanConfig);
+      const fmtPt = (n) => String(Math.round((n || 0) * 100) / 100).replace('.', ',');
+      const p1DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế theo ma trận: Trước GK ${dau.p1.total} câu [${fmtPt(dau.p1.pts)}đ: ${dau.p1.biet} Biết + ${dau.p1.hieu} Hiểu] | Sau GK ${sau.p1.total} câu [${fmtPt(sau.p1.pts)}đ: ${sau.p1.biet} Biết + ${sau.p1.hieu} Hiểu])` : '';
+      const p2DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${dau.p2.totalY} ý [${fmtPt(dau.p2.pts)}đ] | Sau GK ${sau.p2.totalY} ý [${fmtPt(sau.p2.pts)}đ])` : '';
+      const p3DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${dau.p3.total} câu [${fmtPt(dau.p3.pts)}đ: ${dau.p3.hieu} Hiểu + ${dau.p3.vanDung} VD] | Sau GK ${sau.p3.total} câu [${fmtPt(sau.p3.pts)}đ: ${sau.p3.hieu} Hiểu + ${sau.p3.vanDung} VD])` : '';
+      const p4DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${fmtPt(dau.tl.pts)}đ | Sau GK ${fmtPt(sau.tl.pts)}đ)` : '';
+      const phaseSummaryLine = hasPhaseSplit
+        ? `\n- TỈ LỆ PHÂN BỔ THEO GIAI ĐOẠN (${isCuoiKi2575 ? 'CHUẨN CUỐI KÌ 25% - 75%' : config.isCuoiKi}): Trước giữa kì = ${fmtPt(dau.totalPts)}đ | Sau giữa kì = ${fmtPt(sau.totalPts)}đ.`
+        : '';
+
+      prompt = `Bạn là một chuyên gia ra đề thi môn Khoa học tự nhiên cấp THCS xuất sắc, am hiểu sâu sắc Chương trình GDPT 2018. Dựa vào TÀI LIỆU SÁCH GIÁO KHOA/BÀI GIẢNG tôi đính kèm, hãy biên soạn một ĐỀ KIỂM TRA ĐÁNH GIÁ NĂNG LỰC MÔN KHOA HỌC TỰ NHIÊN ${gradeName} (${isCuoiKi2575 ? 'ĐỀ KIỂM TRA CUỐI HỌC KÌ: 25% TRƯỚC GIỮA KÌ - 75% SAU GIỮA KÌ' : hasPhaseSplit ? `ĐỀ KIỂM TRA CUỐI HỌC KÌ (${config.isCuoiKi})` : 'ĐỀ KIỂM TRA ĐỊNH KÌ'} - CHUẨN CÔNG VĂN 4956/BGDĐT - CƠ CẤU 4 - 2 - 1 - 3 - THỜI GIAN LÀM BÀI: 60/90 PHÚT - TỔNG 10,0 ĐIỂM - 25 CÂU HỎI LỚN) BÁM SÁT MA TRẬN BẢN ĐẶC TẢ YÊU CẦU CẦN ĐẠT VÀ KHUNG ĐỀ KIỂM TRA.
 
 📊 CƠ CẤU ĐỀ THI CHUẨN KHTN THCS (CÔNG VĂN 4956 - 4-2-1-3 - 25 CÂU - 10,0 ĐIỂM):
-- TỈ LỆ MỨC ĐỘ NHẬN THỨC TOÀN ĐỀ: 40% Nhận biết (4,0 điểm) - 30% Thông hiểu (3,0 điểm) - 20% Vận dụng (2,0 điểm) - 10% Vận dụng cao (1,0 điểm).
-- PHẦN I (4,0 điểm): 16 câu trắc nghiệm nhiều phương án lựa chọn (Câu 1 đến Câu 16). Mỗi câu 0,25 điểm. Gồm 12 câu mức độ Nhận biết (3,0 điểm) và 4 câu mức độ Thông hiểu (1,0 điểm).${isCuoiKi2575 ? '\n  (Trong đó: 8 câu thuộc giai đoạn Trước GK [2,0đ: 6 Biết + 2 Hiểu] và 8 câu thuộc giai đoạn Sau GK [2,0đ: 6 Biết + 2 Hiểu])' : ''}
-- PHẦN II (2,0 điểm): 2 câu trắc nghiệm Đúng/Sai (Câu 17, Câu 18). Mỗi câu gồm 4 ý a, b, c, d (mỗi ý 0,25 điểm = 1,0 điểm/câu, tổng 8 ý = 2,0 điểm). Cơ cấu bắt buộc mỗi câu: 2 ý Nhận biết (ý a, b), 1 ý Thông hiểu (ý c), 1 ý Vận dụng (ý d). Tuyệt đối không có Vận dụng cao ở phần này.${isCuoiKi2575 ? '\n  (Toàn bộ 2 câu Đúng/Sai = 2,0 điểm thuộc về giai đoạn kiến thức Sau GK)' : ''}
-- PHẦN III (1,0 điểm): 4 câu trắc nghiệm trả lời ngắn (Câu 19 đến Câu 22). Mỗi câu 0,25 điểm. Gồm 2 câu mức độ Thông hiểu (0,5 điểm) và 2 câu mức độ Vận dụng (0,5 điểm). Mỗi câu độc lập, đáp án là 1 con số cụ thể (tối đa 4 chữ số).${isCuoiKi2575 ? '\n  (Trong đó: 2 câu thuộc giai đoạn Trước GK [0,5đ: 1 Hiểu + 1 VD] và 2 câu thuộc giai đoạn Sau GK [0,5đ: 1 Hiểu + 1 VD])' : ''}
+- TỈ LỆ MỨC ĐỘ NHẬN THỨC TOÀN ĐỀ: 40% Nhận biết (4,0 điểm) - 30% Thông hiểu (3,0 điểm) - 20% Vận dụng (2,0 điểm) - 10% Vận dụng cao (1,0 điểm).${phaseSummaryLine}
+- PHẦN I (4,0 điểm): 16 câu trắc nghiệm nhiều phương án lựa chọn (Câu 1 đến Câu 16). Mỗi câu 0,25 điểm. Gồm 12 câu mức độ Nhận biết (3,0 điểm) và 4 câu mức độ Thông hiểu (1,0 điểm).${p1DauNote}
+- PHẦN II (2,0 điểm): 2 câu trắc nghiệm Đúng/Sai (Câu 17, Câu 18). Mỗi câu gồm 4 ý a, b, c, d (mỗi ý 0,25 điểm = 1,0 điểm/câu, tổng 8 ý = 2,0 điểm). Cơ cấu bắt buộc mỗi câu: 2 ý Nhận biết (ý a, b), 1 ý Thông hiểu (ý c), 1 ý Vận dụng (ý d). Tuyệt đối không có Vận dụng cao ở phần này.${p2DauNote}
+- PHẦN III (1,0 điểm): 4 câu trắc nghiệm trả lời ngắn (Câu 19 đến Câu 22). Mỗi câu 0,25 điểm. Gồm 2 câu mức độ Thông hiểu (0,5 điểm) và 2 câu mức độ Vận dụng (0,5 điểm). Mỗi câu độc lập, đáp án là 1 con số cụ thể (tối đa 4 chữ số).${p3DauNote}
 - PHẦN IV (3,0 điểm): 3 câu Tự luận (Câu 23 đến Câu 25). Mỗi câu 1,0 điểm:
   + Câu 23 (1,0 điểm): Mức độ Thông hiểu
   + Câu 24 (1,0 điểm): Mức độ Vận dụng
   + Câu 25 (1,0 điểm): Mức độ Vận dụng cao
-  Trình bày lời giải chi tiết, chuẩn mực từng bước kèm thang điểm chi tiết cho từng câu.${isCuoiKi2575 ? '\n  (Toàn bộ 3 câu Tự luận = 3,0 điểm thuộc về giai đoạn kiến thức Sau GK)' : ''}\n`;
+  Trình bày lời giải chi tiết, chuẩn mực từng bước kèm thang điểm chi tiết cho từng câu.${p4DauNote}
+
+📌 QUY CÁCH TRÌNH BÀY ĐẦU RA BẮT BUỘC (ĐỂ PHẦN MỀM TỰ ĐỘNG BÓC TÁCH CHÍNH XÁC 100%):
+- Phân chia rõ ràng 4 tiêu đề phần theo đúng thứ tự:
+  PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN
+  PHẦN II. TRẮC NGHIỆM ĐÚNG/SAI
+  PHẦN III. TRẮC NGHIỆM TRẢ LỜI NGẮN
+  PHẦN IV. TỰ LUẬN
+- Đánh số câu liên tục từ Câu 1 đến Câu 25. Mỗi câu ghi ngắn gọn nhãn đầu dòng dạng: \`Câu X (Mức độ: ... - Giai đoạn: ... - Mã năng lực: ...): Nội dung...\`, kèm ngay \`Đáp án đúng:\` và \`Giải thích:\` ngay dưới mỗi câu.\n`;
     } else if (isCauTrucToan8_5050) {
       prompt = `Bạn là một chuyên gia ra đề thi môn Toán cấp THCS xuất sắc, am hiểu sâu sắc Chương trình GDPT 2018. Dựa vào TÀI LIỆU SÁCH GIÁO KHOA/BÀI GIẢNG tôi đính kèm, hãy biên soạn một ĐỀ KIỂM TRA ĐÁNH GIÁ NĂNG LỰC MÔN TOÁN 8 (CƠ CẤU 50% TRẮC NGHIỆM : 50% TỰ LUẬN - CƠ CẤU 3 - 1 - 1 - 5 - THỜI GIAN LÀM BÀI: 90 PHÚT - TỔNG 10,0 ĐIỂM - 22 CÂU HỎI) BÁM SÁT MA TRẬN BẢN ĐẶC TẢ YÊU CẦU CẦN ĐẠT VÀ KHUNG ĐỀ KIỂM TRA.
 
@@ -1410,9 +1015,14 @@ Giải thích: [Ngắn gọn]
             if (lenhPhongCach) phongCachText = `\n🎭 LỆNH PHONG CÁCH ĐẶC BIỆT: ${lenhPhongCach}\n`;
           }
 
+          const phaseLine = config.isCuoiKi
+            ? `║  ⏱️ GIAI ĐOẠN: ${dv.isNuaDauKi ? 'TRƯỚC GIỮA KÌ (Thuộc 25% đầu kì)' : 'SAU GIỮA KÌ (Thuộc 75% cuối kì)'}\n`
+            : '';
+
           prompt += `\n╔══════════════════════════════════════════════════════╗\n`;
           prompt += `║  📌 CHỦ ĐỀ: "${tenChuDe}"\n`;
           prompt += `║  📖 BÀI / ĐƠN VỊ KIẾN THỨC: "${tenDVKT}"\n`;
+          prompt += phaseLine;
           prompt += `╚══════════════════════════════════════════════════════╝\n`;
           prompt += `🎯 YÊU CẦU CẦN ĐẠT — BẮT BUỘC BÁM SÁT KHI RA ĐỀ:\n${yccdText}\n`;
           prompt += phongCachText;
@@ -1669,6 +1279,9 @@ Giải thích: [Ngắn gọn]
         }
       }
       prompt += `\n`;
+      if (isCauTruc4213) {
+        prompt += buildKhungDe4213Text(matrix, config, examConfig, tuLuanConfig, localTuLuanGroups);
+      }
     }
 
     if (!hasContent) {
@@ -1745,9 +1358,29 @@ Giải thích: [Ngắn gọn]
       matrix.forEach(topic => {
         (topic.donViKienThuc || []).forEach(dv => {
           const obj = dv[typeKey] || {};
-          let count = (Number(obj.biet) || 0) + (Number(obj.hieu) || 0) + (Number(obj.vanDung) || 0) + (Number(obj.vanDungCao) || 0);
+          const count = (Number(obj.biet) || 0) + (Number(obj.hieu) || 0) + (Number(obj.vanDung) || 0) + (Number(obj.vanDungCao) || 0);
           if (count > 0) {
-            for (let c = 0; c < count; c++) labels.push(dv.noiDung || '');
+            const inds = [];
+            ['biet', 'hieu', 'vanDung', 'vanDungCao'].forEach(lvl => {
+              const lc = Number(obj[lvl]) || 0;
+              if (lc > 0 && dv.indicatorMap) {
+                for (let k = 0; k < lc; k++) {
+                  const m = dv.indicatorMap[`${typeKey}_${lvl}_${k}`];
+                  const code = m ? (typeof m === 'object' ? (m.code || '') : m) : '';
+                  if (code) inds.push(code);
+                }
+              }
+              if (lc > 0 && isKHTNCurrent) {
+                const autoCode = getRowKhtnCode(dv, lvl);
+                if (autoCode) inds.push(autoCode);
+              }
+            });
+            const uniqueInds = [...new Set(inds)];
+            const giaiDoan = dv.isNuaDauKi ? 'dau' : 'sau';
+            const phasePrefix = config.isCuoiKi ? (dv.isNuaDauKi ? '[Trước GK] ' : '[Sau GK] ') : '';
+            for (let c = 0; c < count; c++) {
+              labels.push({ name: `${phasePrefix}${dv.noiDung || ''}`.trim(), inds: uniqueInds, giaiDoan });
+            }
           }
         });
       });
@@ -1756,38 +1389,41 @@ Giải thích: [Ngắn gọn]
 
     // --- PHẦN I ---
     const totalMCQ = getTotalY('nhieuLuaChon');
-    const mcqDvktLabels = buildDvktLabels('nhieuLuaChon');
+    const mcqMetas = buildDvktLabels('nhieuLuaChon');
     for (let i = 0; i < totalMCQ; i++) {
       const key = `phan1_cau${i + 1}`;
       const daDien = isSlotFilled(key);
-      const dvktName = mcqDvktLabels[i] || '';
-      const dvktSuffix = dvktName ? ` - ${dvktName}` : '';
-      slots.push({ key, label: `Phần I - Câu ${i + 1} (Trắc nghiệm)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 1, daDien });
+      const meta = mcqMetas[i] || { name: '', inds: [], giaiDoan: '' };
+      const dvktSuffix = meta.name ? ` - ${meta.name}` : '';
+      const displayNum = i + 1;
+      slots.push({ key, label: `Phần I - Câu ${displayNum} (Trắc nghiệm)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 1, daDien, displayNum, inds: meta.inds, giaiDoan: meta.giaiDoan });
     }
 
     // --- PHẦN II ---
     const soCauTF = Math.ceil(getTotalY('dungSai') / 4);
-    const tfDvktLabels = buildDvktLabels('dungSai');
+    const tfMetas = buildDvktLabels('dungSai');
     for (let i = 0; i < soCauTF; i++) {
       const key = `phan2_cau${i + 1}`;
       const daDien = isSlotFilled(key);
-      const dvktName = tfDvktLabels[i * 4] || ''; // Lấy label của ý đầu tiên trong nhóm 4 ý
-      const dvktSuffix = dvktName ? ` - ${dvktName}` : '';
-      const displayNum = (isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? (12 + i + 1) : (i + 1);
-      slots.push({ key, label: `Phần II - Câu ${displayNum} (Đúng/Sai)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 2, daDien });
+      const chunkMetas = tfMetas.slice(i * 4, (i + 1) * 4);
+      const meta = chunkMetas[0] || { name: '', inds: [], giaiDoan: '' };
+      const dvktSuffix = meta.name ? ` - ${meta.name}` : '';
+      const chunkInds = [...new Set(chunkMetas.flatMap(m => m.inds || []))];
+      const displayNum = (isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? (12 + i + 1) : isCauTruc4213Current ? (16 + i + 1) : (i + 1);
+      slots.push({ key, label: `Phần II - Câu ${displayNum} (Đúng/Sai)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 2, daDien, displayNum, inds: chunkInds, giaiDoan: meta.giaiDoan });
     }
 
     // --- PHẦN III (NÂNG CẤP: KHÔNG CHIA 4) ---
     if (config.hasTraLoiNgan) {
       const totalSA = getTotalY('traLoiNgan');
-      const saDvktLabels = buildDvktLabels('traLoiNgan');
+      const saMetas = buildDvktLabels('traLoiNgan');
       for (let i = 0; i < totalSA; i++) {
         const key = `phan3_cau${i + 1}`;
         const daDien = isSlotFilled(key);
-        const dvktName = saDvktLabels[i] || ''; // Không nhân 4 nữa
-        const dvktSuffix = dvktName ? ` - ${dvktName}` : '';
-        const displayNum = isCauTrucToan8_5050 ? (13 + i + 1) : isCauTrucToan3223 ? (14 + i + 1) : (i + 1);
-        slots.push({ key, label: `Phần III - Câu ${displayNum} (Trả lời ngắn)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 3, daDien });
+        const meta = saMetas[i] || { name: '', inds: [], giaiDoan: '' };
+        const dvktSuffix = meta.name ? ` - ${meta.name}` : '';
+        const displayNum = isCauTrucToan8_5050 ? (13 + i + 1) : isCauTrucToan3223 ? (14 + i + 1) : isCauTruc4213Current ? (18 + i + 1) : (i + 1);
+        slots.push({ key, label: `Phần III - Câu ${displayNum} (Trả lời ngắn)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 3, daDien, displayNum, inds: meta.inds, giaiDoan: meta.giaiDoan });
       }
     }
 
@@ -1798,28 +1434,37 @@ Giải thích: [Ngắn gọn]
         ['biet', 'hieu', 'vanDung', 'vanDungCao'].forEach(level => {
           const numQ = dv.tuLuan ? (Number(dv.tuLuan[level]) || 0) : 0;
           if (numQ <= 0) return;
+          const giaiDoan = dv.isNuaDauKi ? 'dau' : 'sau';
+          const phasePrefix = config.isCuoiKi ? (dv.isNuaDauKi ? '[Trước GK] ' : '[Sau GK] ') : '';
+          const autoInd = isKHTNCurrent ? getRowKhtnCode(dv, level) : '';
           if (Array.isArray(dv.tuLuan?.subItems) && dv.tuLuan.subItems.length > 0) {
             const matchingSubs = dv.tuLuan.subItems.filter(s => s.level === level);
             matchingSubs.forEach((sub, sIdx) => {
               const mapObj = dv.indicatorMap?.[`tuLuan_${level}_${sIdx}`];
+              const code = mapObj ? (typeof mapObj === 'object' ? (mapObj.code || '') : mapObj) : '';
               const resolvedLabel = sub.label || (typeof mapObj === 'object' ? mapObj.label : '') || sub.qLabel || '';
               tlItems.push({
                 topic: topic.tenChuDe || 'Chưa nhập tên chủ đề',
-                dvkt: dv.noiDung || '',
+                dvkt: `${phasePrefix}${dv.noiDung || ''}`.trim(),
                 label: resolvedLabel,
                 qId: sub.qId || '',
-                qLabel: sub.qLabel || ''
+                qLabel: sub.qLabel || '',
+                giaiDoan,
+                inds: [code, autoInd].filter(Boolean)
               });
             });
             return;
           }
           for (let i = 0; i < numQ; i++) {
             const mapObj = dv.indicatorMap?.[`tuLuan_${level}_${i}`];
+            const code = mapObj ? (typeof mapObj === 'object' ? (mapObj.code || '') : mapObj) : '';
             const resolvedLabel = (typeof mapObj === 'object' ? mapObj.label : '') || '';
             tlItems.push({
               topic: topic.tenChuDe || 'Chưa nhập tên chủ đề',
-              dvkt: dv.noiDung || '',
-              label: resolvedLabel
+              dvkt: `${phasePrefix}${dv.noiDung || ''}`.trim(),
+              label: resolvedLabel,
+              giaiDoan,
+              inds: [code, autoInd].filter(Boolean)
             });
           }
         });
@@ -1914,8 +1559,10 @@ Giải thích: [Ngắn gọn]
         }
       }
       const dvktSuffix = dvktName ? ` - ${dvktName}` : '';
-      const displayNum = isCauTrucCongNghe8_7030 ? (16 + i + 1) : isCauTrucToan8_5050 ? (17 + i + 1) : isCauTrucToan3223 ? (18 + i + 1) : (i + 1);
-      slots.push({ key, label: `Phần ${phanTL === 4 ? 'IV' : 'III'} - Câu ${displayNum} (Tự luận)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 4, daDien });
+      const displayNum = isCauTrucCongNghe8_7030 ? (16 + i + 1) : isCauTrucToan8_5050 ? (17 + i + 1) : isCauTrucToan3223 ? (18 + i + 1) : isCauTruc4213Current ? (22 + i + 1) : (i + 1);
+      const slotInds = [...new Set(qChunk.flatMap(it => it.inds || []))];
+      const slotPhase = qChunk[0]?.giaiDoan || '';
+      slots.push({ key, label: `Phần ${phanTL === 4 ? 'IV' : 'III'} - Câu ${displayNum} (Tự luận)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 4, daDien, displayNum, inds: slotInds, giaiDoan: slotPhase });
     }
 
     return slots;
@@ -1957,61 +1604,52 @@ Giải thích: [Ngắn gọn]
 
     // Dọn dẹp tất cả slot trước khi nạp
     availableSlots.forEach(slot => {
-      // Gọi clearExamSlot (tương đương updateExamSlot null) cho an toàn
-      updateExamSlot(slot.key, 'clear', null); // Giả lập clear, nhưng ta sẽ ghi đè trực tiếp bằng pushToExamSlot
+      clearExamSlot(slot.key);
     });
 
-    const pushGroup = (questions, slots) => {
-      let qIndex = 0;
-      for (const slot of slots) {
-        if (qIndex >= questions.length) break;
+    const buildMappedQuestionData = (question) => {
+      if (question.loaiCauHoi === 1) {
+        return {
+          loaiCauHoi: 1, noiDung: question.noiDung,
+          dapAnA: question.dapAnA, dapAnB: question.dapAnB, dapAnC: question.dapAnC, dapAnD: question.dapAnD,
+          dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+        };
+      }
+      if (question.loaiCauHoi === 3) {
+        return {
+          loaiCauHoi: 3, noiDung: question.noiDung, dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+        };
+      }
+      if (question.loaiCauHoi === 2) {
+        return {
+          loaiCauHoi: 2, noiDung: question.noiDung,
+          yA: cleanYContent(question.yA), yB: cleanYContent(question.yB), yC: cleanYContent(question.yC), yD: cleanYContent(question.yD),
+          dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+        };
+      }
+      if (question.loaiCauHoi === 4) {
+        return mapTL4Draft(question);
+      }
+      return null;
+    };
 
-        const question = questions[qIndex];
-        let mappedData;
-        if (question.loaiCauHoi === 1) {
-          mappedData = {
-            loaiCauHoi: 1, noiDung: question.noiDung,
-            dapAnA: question.dapAnA, dapAnB: question.dapAnB, dapAnC: question.dapAnC, dapAnD: question.dapAnD,
-            dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-          };
-        } else if (question.loaiCauHoi === 3) {
-          mappedData = {
-            loaiCauHoi: 3, noiDung: question.noiDung, dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-          };
-        } else if (question.loaiCauHoi === 2) {
-          mappedData = {
-            loaiCauHoi: 2, noiDung: question.noiDung,
-            yA: cleanYContent(question.yA), yB: cleanYContent(question.yB), yC: cleanYContent(question.yC), yD: cleanYContent(question.yD),
-            dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-          };
-        }
+    const pushGroup = (questions, slots) => {
+      const { assignments, unmatched } = assignQuestionsToSlots(questions, slots);
+      for (const { question, slot } of assignments) {
+        const mappedData = buildMappedQuestionData(question);
         if (mappedData) {
           if (question.hinhAnh) mappedData.hinhAnh = question.hinhAnh;
           pushToExamSlot(slot.key, mappedData, question);
           pushedCount++;
         }
-        qIndex++;
       }
-      failedCount += (questions.length - qIndex);
+      failedCount += unmatched.length;
     };
 
     pushGroup(qsLoai1, slotsLoai1);
     pushGroup(qsLoai2, slotsLoai2);
     pushGroup(qsLoai3, slotsLoai3);
-
-    {
-      let tlIdx = 0;
-      for (const slot of slotsLoai4) {
-        if (tlIdx >= qsLoai4.length) break;
-        const q = qsLoai4[tlIdx];
-        const mappedData = mapTL4Draft(q);
-        if (q.hinhAnh) mappedData.hinhAnh = q.hinhAnh;
-        pushToExamSlot(slot.key, mappedData, q);
-        pushedCount++;
-        tlIdx++;
-      }
-      failedCount += Math.max(0, qsLoai4.length - tlIdx);
-    }
+    pushGroup(qsLoai4, slotsLoai4);
 
     setSelectedDrafts([]);
 
@@ -2045,67 +1683,56 @@ Giải thích: [Ngắn gọn]
     const usedSlotKeys = new Set();
 
     const pushGroup = (questions, loai) => {
-      let remainingEmptySlots = availableSlots.filter(s => s.loai === loai && !s.daDien);
+      const candidateEmptySlots = availableSlots.filter(s => s.loai === loai && !s.daDien && !usedSlotKeys.has(s.key));
+      const similarOverrides = [];
+      const normalQuestions = [];
 
       for (const question of questions) {
-        let targetSlot = null;
-
-        // 1. Ưu tiên đè vào câu gốc nếu là câu sinh tương tự
         if (question._fromSimilar && question._originalSlotKey && !usedSlotKeys.has(question._originalSlotKey)) {
           const origSlot = availableSlots.find(s => s.key === question._originalSlotKey && s.loai === loai);
           if (origSlot) {
-            targetSlot = origSlot;
-            // Xóa khỏi remainingEmptySlots nếu có (để không dùng nhầm)
-            remainingEmptySlots = remainingEmptySlots.filter(s => s.key !== origSlot.key);
+            similarOverrides.push({ question, slot: origSlot });
+            usedSlotKeys.add(origSlot.key);
+            continue;
           }
         }
+        normalQuestions.push(question);
+      }
 
-        // 2. Nếu không có câu gốc, hoặc câu gốc đã bị đè trong đợt này, thì tìm ô trống đầu tiên
-        if (!targetSlot) {
-          while (remainingEmptySlots.length > 0) {
-            const candidate = remainingEmptySlots.shift();
-            if (!usedSlotKeys.has(candidate.key)) {
-              targetSlot = candidate;
-              break;
-            }
-          }
+      const filteredEmpty = candidateEmptySlots.filter(s => !usedSlotKeys.has(s.key));
+      const { assignments, unmatched } = assignQuestionsToSlots(normalQuestions, filteredEmpty);
+      const allToPush = [...similarOverrides, ...assignments];
+
+      for (const { question, slot } of allToPush) {
+        let mappedData;
+        if (question.loaiCauHoi === 1) {
+          mappedData = {
+            loaiCauHoi: 1, noiDung: question.noiDung,
+            dapAnA: question.dapAnA, dapAnB: question.dapAnB, dapAnC: question.dapAnC, dapAnD: question.dapAnD,
+            dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+          };
+        } else if (question.loaiCauHoi === 3) {
+          mappedData = {
+            loaiCauHoi: 3, noiDung: question.noiDung, dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+          };
+        } else if (question.loaiCauHoi === 2) {
+          mappedData = {
+            loaiCauHoi: 2, noiDung: question.noiDung,
+            yA: cleanYContent(question.yA), yB: cleanYContent(question.yB), yC: cleanYContent(question.yC), yD: cleanYContent(question.yD),
+            dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
+          };
+        } else if (question.loaiCauHoi === 4) {
+          mappedData = mapTL4Draft(question);
         }
 
-        if (targetSlot) {
-          let mappedData;
-          if (question.loaiCauHoi === 1) {
-            mappedData = {
-              loaiCauHoi: 1, noiDung: question.noiDung,
-              dapAnA: question.dapAnA, dapAnB: question.dapAnB, dapAnC: question.dapAnC, dapAnD: question.dapAnD,
-              dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-            };
-          } else if (question.loaiCauHoi === 3) {
-            mappedData = {
-              loaiCauHoi: 3, noiDung: question.noiDung, dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-            };
-          } else if (question.loaiCauHoi === 2) {
-            mappedData = {
-              loaiCauHoi: 2, noiDung: question.noiDung,
-              yA: cleanYContent(question.yA), yB: cleanYContent(question.yB), yC: cleanYContent(question.yC), yD: cleanYContent(question.yD),
-              dapAnDung: question.dapAnDung, giaiThich: question.giaiThich,
-            };
-          } else if (question.loaiCauHoi === 4) {
-            mappedData = mapTL4Draft(question);
-          }
-          
-          if (mappedData) {
-            // Bảo toàn metadata hình ảnh khi đẩy hàng loạt
-            if (question.hinhAnh) {
-              mappedData.hinhAnh = question.hinhAnh;
-            }
-            pushToExamSlot(targetSlot.key, mappedData, question);
-            usedSlotKeys.add(targetSlot.key);
-            pushedCount++;
-          }
-        } else {
-          failedCount++;
+        if (mappedData) {
+          if (question.hinhAnh) mappedData.hinhAnh = question.hinhAnh;
+          pushToExamSlot(slot.key, mappedData, question);
+          usedSlotKeys.add(slot.key);
+          pushedCount++;
         }
       }
+      failedCount += unmatched.length;
     };
 
     // ── ĐẨY LOẠI 1, 2, 3, 4 THEO LOGIC MỚI ──

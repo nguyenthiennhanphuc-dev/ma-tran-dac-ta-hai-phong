@@ -1038,7 +1038,11 @@ const buildSpecTable = (matrix, config, examConfig, examHeader) => {
 
     // === TÍNH MAP CÂU SỐ TRONG KHUNG ĐỀ CHO TỪNG Ô ===
     const qMap = {};
-    const isCont = (examConfig.isCauTruc4213 || examConfig.isCauTrucKHTNVao10) ? false : ((examConfig.isCauTrucToan3223 || isToan8_5050 || isCongNghe8_7030) ? true : config.isContinuousNumbering);
+    const isCont = examConfig.isCauTrucKHTNVao10
+      ? false
+      : (examConfig.isCauTruc4213
+        ? (config.isContinuousNumbering !== false)
+        : ((examConfig.isCauTrucToan3223 || isToan8_5050 || isCongNghe8_7030) ? true : config.isContinuousNumbering));
     // Phase 1: NLC
     let nlcC = 1;
     matrix.forEach((t, ti) => {
@@ -1055,7 +1059,7 @@ const buildSpecTable = (matrix, config, examConfig, examHeader) => {
     const dsCauStart = isCont ? totalNLC + 1 : 1;
     matrix.forEach((t, ti) => {
         (t.donViKienThuc || []).forEach((dv, di) => {
-            ['biet','hieu','vanDung'].forEach(lvl => {
+            ['biet','hieu','vanDung','vanDungCao'].forEach(lvl => {
                 const n = Number(dv.dungSai?.[lvl]) || 0;
                 if (n > 0) {
                     const sc = Math.floor(dsYC / 4) + dsCauStart;
@@ -1940,7 +1944,11 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
 
         // BIẾN ĐẾM TOÀN CỤC CHO ĐÁNH SỐ CÂU HỎI LIÊN TỤC (ĐỀ THI)
         let globalQuestionIndex = 1;
-        const isContinuous = (examConfig.isCauTruc4213 || examConfig.isCauTrucKHTNVao10) ? false : ((examConfig.isCauTrucToan3223 || examConfig.isCauTrucCongNghe8_7030 || examConfig.isCauTrucToan8_5050) ? true : config.isContinuousNumbering);
+        const isContinuous = examConfig.isCauTrucKHTNVao10
+          ? false
+          : (examConfig.isCauTruc4213
+            ? (config.isContinuousNumbering !== false)
+            : ((examConfig.isCauTrucToan3223 || examConfig.isCauTrucCongNghe8_7030 || examConfig.isCauTrucToan8_5050) ? true : config.isContinuousNumbering));
 
         // === LOGIC TIÊU ĐỀ PHẦN ĐỘNG THEO TỰ LUẬN ===
         const hasTuLuanMode = config.hasTuLuan;
@@ -2536,7 +2544,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
               html += `<p class="bold" style="font-size:14pt;">PHẦN IV. TỰ LUẬN (3,0 ĐIỂM)</p>`;
               html += `<p style="font-size:14pt;font-style:italic;">Thí sinh trình bày lời giải chi tiết ${cauRangeText}.</p>`;
             } else if (examConfig.isCauTruc4213) {
-              const diemTL = matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0), 0), 0);
+              const diemTL = Math.round(matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0) + (Number(dv.tuLuan?.diemVanDungCao) || 0), 0), 0) * 100) / 100;
               html += `<p class="bold" style="font-size:14pt;text-transform:uppercase;">PHẦN B. TỰ LUẬN (${String(diemTL).replace('.',',')} ĐIỂM)</p>`;
             } else if (isMinistry) {
               const sectionTitle = hasTraLoiNgan ? "PHẦN IV. Câu hỏi tự luận" : "PHẦN III. Câu hỏi tự luận";
@@ -2654,6 +2662,9 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
               const cauRangeText = soCauTL > 1 ? `từ câu 19 đến câu ${18 + soCauTL}` : `câu 19`;
               html += `<p class="bold" style="font-size:14pt;">PHẦN IV. TỰ LUẬN (3,0 ĐIỂM)</p>`;
               html += `<p style="font-size:14pt;font-style:italic;">Thí sinh trình bày lời giải chi tiết ${cauRangeText}.</p>`;
+            } else if (examConfig.isCauTruc4213) {
+              const diemTL = Math.round(matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0) + (Number(dv.tuLuan?.diemVanDungCao) || 0), 0), 0) * 100) / 100;
+              html += `<p class="bold" style="font-size:14pt;text-transform:uppercase;">PHẦN B. TỰ LUẬN (${String(diemTL).replace('.',',')} ĐIỂM)</p>`;
             } else if (isMinistry) {
               const sectionTitle = hasTraLoiNgan ? "PHẦN IV. Câu hỏi tự luận" : "PHẦN III. Câu hỏi tự luận";
               html += `<p class="bold" style="font-size:14pt;">${sectionTitle}</p>`;
@@ -2749,7 +2760,11 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
 
         // BIẾN ĐẾM TOÀN CỤC CHO ĐÁNH SỐ CÂU HỎI LIÊN TỤC (ĐÁP ÁN)
         let globalAnswerIndex = 1;
-        const isContinuousAK = examConfig.isCauTruc4213 ? false : ((examConfig.isCauTrucToan3223 || examConfig.isCauTrucCongNghe8_7030 || examConfig.isCauTrucToan8_5050) ? true : config.isContinuousNumbering);
+        const isContinuousAK = examConfig.isCauTrucKHTNVao10
+          ? false
+          : (examConfig.isCauTruc4213
+            ? (config.isContinuousNumbering !== false)
+            : ((examConfig.isCauTrucToan3223 || examConfig.isCauTrucCongNghe8_7030 || examConfig.isCauTrucToan8_5050) ? true : config.isContinuousNumbering));
 
         // === LOGIC TIÊU ĐỀ PHẦN ĐỘNG THEO TỰ LUẬN (ĐÁP ÁN) ===
         const hasTuLuanModeAK = config.hasTuLuan;

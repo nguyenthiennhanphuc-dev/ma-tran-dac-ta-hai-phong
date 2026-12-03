@@ -5,6 +5,7 @@ import { chemistryIndicators } from '../components/data/chemistryIndicators';
 import { biologyIndicators } from '../components/data/biologyIndicators';
 import { physicsIndicators } from '../components/data/physicsIndicators';
 import { geographyIndicators } from '../components/data/geographyIndicators';
+import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
 
 // =============================================================================
 // HELPER: Phát hiện môn học hiện tại
@@ -636,28 +637,15 @@ export const useQuickStore = create(
     })),
 
     importYccdFromAIText: (topicId, rawText) => set((state) => {
-      let newMatrix = [...state.matrix];
+      const newMatrix = [...state.matrix];
       const topicIndex = newMatrix.findIndex(t => t.id === topicId);
       if (topicIndex === -1) return state;
-      const lines = rawText.split('\n');
-      let currentDvIndex = -1;
-      let yccdBlocks = {};
-      for (let line of lines) {
-        const match = line.match(/^\s*(?:\*\*|__)?(\d+)(?:\.\))?(?:\*\*|__)?\s+/);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          currentDvIndex = num - 1;
-          if (!yccdBlocks[currentDvIndex]) yccdBlocks[currentDvIndex] = [];
-        } else {
-          if (currentDvIndex >= 0 && line.trim() !== '') {
-            yccdBlocks[currentDvIndex].push(line.trim());
-          }
-        }
-      }
       const dvList = newMatrix[topicIndex].donViKienThuc || [];
+      const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
       dvList.forEach((dv, index) => {
-        if (yccdBlocks[index] && yccdBlocks[index].length > 0) {
-          dv.yeuCauCanDat = yccdBlocks[index].join('\n');
+        const lines = yccdMap.get(index);
+        if (lines && lines.length > 0) {
+          dv.yeuCauCanDat = lines.join('\n');
         }
       });
       return { matrix: newMatrix };
@@ -757,83 +745,200 @@ export const useQuickStore = create(
     })),
 
     autoFillMatrix: () => set((state) => {
-      // Delegate to same logic as useExamStore — simplified version for Quick Flow
-      // Uses the same algorithm but reads from local state
       const topics = JSON.parse(JSON.stringify(state.matrix));
       topics.forEach(t => {
         t.donViKienThuc.forEach(dv => {
           dv.nhieuLuaChon = { biet: 0, hieu: 0, vanDung: 0 };
           dv.dungSai = { biet: 0, hieu: 0, vanDung: 0, vanDungCao: 0 };
           dv.traLoiNgan = { biet: 0, hieu: 0, vanDung: 0, vanDungCao: 0 };
-          dv.tuLuan = { biet: 0, hieu: 0, vanDung: 0, diemBiet: 0, diemHieu: 0, diemVanDung: 0, subItems: [] };
+          dv.tuLuan = { biet: 0, hieu: 0, vanDung: 0, vanDungCao: 0, diemBiet: 0, diemHieu: 0, diemVanDung: 0, diemVanDungCao: 0, subItems: [] };
           dv.indicatorMap = {};
         });
       });
       const tongSoTietToanBai = topics.reduce((sum, t) =>
         sum + t.donViKienThuc.reduce((s, dv) => s + (Number(dv.soTiet) || 0), 0), 0);
       if (tongSoTietToanBai === 0) { alert("Vui lòng nhập 'Số tiết' lớn hơn 0!"); return {}; }
-      const ec = state.examConfig;
+      const ec = state.examConfig || {};
       const dP1 = Number(ec.diemMoiCauP1) || 0.25;
       const dP2 = Number(ec.diemMoiYP2) || 0.25;
       const dP3 = Number(ec.diemMoiYP3) || 0.25;
       const tP1 = Number(ec.tongDiemP1) || 0.0;
       const tP2 = Number(ec.tongDiemP2) || 0.0;
       const tP3 = state.config.hasTraLoiNgan ? (Number(ec.tongDiemP3) || 0.0) : 0;
-      const tiLe = state.examConfig.tiLeNhanThuc || { biet: 40, hieu: 30, vanDung: 30 };
+      const tiLe = ec.tiLeNhanThuc || { biet: 40, hieu: 30, vanDung: 30 };
       const numTfBlocks = Math.round(tP2 / (dP2 * 4));
       const soCauP1 = tP1 > 0 ? Math.round(tP1 / dP1) : 0;
       const soCauP3 = tP3 > 0 ? Math.round(tP3 / dP3) : 0;
+
+      const isCuoiKiMode = Boolean(state.config?.isCuoiKi);
+      let budgetDau = 2.5, budgetSau = 7.5;
+      if (state.config?.isCuoiKi === '20-80') { budgetDau = 2.0; budgetSau = 8.0; }
+      else if (state.config?.isCuoiKi === '30-70') { budgetDau = 3.0; budgetSau = 7.0; }
+      else if (state.config?.isCuoiKi === '2.25-7.75') { budgetDau = 2.25; budgetSau = 7.75; }
+
       const flatDvList = topics.map((t, ti) => t.donViKienThuc.map((dv, di) => {
         const st = Number(dv.soTiet) || 0;
-        return { ti, di, target: (st / tongSoTietToanBai) * 10, current: 0 };
+        return { ti, di, dv, soTiet: st, target: (st / tongSoTietToanBai) * 10, current: 0 };
       })).flat();
 
-      // Phân bổ ĐS
-      const isKHTN = isKHTNSubject(state.examHeader?.monHoc);
-      const isVao10 = Boolean(
-        state.examConfig?.isCauTrucKHTNVao10 ||
-        (!state.config.hasTuLuan && isKHTN && (state.examConfig?.tongDiemP1 === 5.5 || state.examConfig?.tongDiemP2 === 3.0))
-      );
+      let hasDau = flatDvList.some(d => d.dv.isNuaDauKi);
+      let hasSau = flatDvList.some(d => !d.dv.isNuaDauKi);
+      if (isCuoiKiMode && !hasDau && flatDvList.length >= 2) {
+        const half = Math.floor(flatDvList.length / 2);
+        for (let i = 0; i < half; i++) flatDvList[i].dv.isNuaDauKi = true;
+        hasDau = true;
+        hasSau = true;
+      } else if (isCuoiKiMode && !hasSau && flatDvList.length >= 2) {
+        const half = Math.floor(flatDvList.length / 2);
+        for (let i = half; i < flatDvList.length; i++) flatDvList[i].dv.isNuaDauKi = false;
+        hasDau = true;
+        hasSau = true;
+      }
+      const hasBothPhases = isCuoiKiMode && hasDau && hasSau;
 
-      for (let i = 0; i < numTfBlocks; i++) {
-        let bestIdx = -1, maxGap = -Infinity;
-        flatDvList.forEach((item, idx) => {
+      if (hasBothPhases) {
+        const sumTietDau = flatDvList.filter(d => d.dv.isNuaDauKi).reduce((s, d) => s + d.soTiet, 0);
+        const sumTietSau = flatDvList.filter(d => !d.dv.isNuaDauKi).reduce((s, d) => s + d.soTiet, 0);
+        flatDvList.forEach(d => {
+          if (d.dv.isNuaDauKi && sumTietDau > 0) d.target = (d.soTiet / sumTietDau) * budgetDau;
+          else if (!d.dv.isNuaDauKi && sumTietSau > 0) d.target = (d.soTiet / sumTietSau) * budgetSau;
+        });
+      }
+
+      const poolDau = hasBothPhases ? flatDvList.filter(d => d.dv.isNuaDauKi && d.target > 0) : flatDvList;
+      const poolSau = hasBothPhases ? flatDvList.filter(d => !d.dv.isNuaDauKi && d.target > 0) : flatDvList;
+
+      const pickByMaxGap = (pool) => {
+        const candidates = (pool && pool.length > 0) ? pool : flatDvList;
+        let best = null, maxGap = -Infinity;
+        candidates.forEach(item => {
           if (item.target <= 0) return;
           const gap = item.target - item.current;
-          if (gap > maxGap) { maxGap = gap; bestIdx = idx; }
+          if (gap > maxGap) { maxGap = gap; best = item; }
         });
-        if (bestIdx !== -1) {
-          const { ti, di } = flatDvList[bestIdx];
-          const dv = topics[ti].donViKienThuc[di];
-          if (isVao10) {
-            dv.dungSai.hieu += 2;
-            dv.dungSai.vanDung += 2;
-          } else {
-            dv.dungSai.biet++; dv.dungSai.hieu++; dv.dungSai.vanDung++; dv.dungSai.vanDungCao++;
+        return best;
+      };
+
+      const isKHTN = isKHTNSubject(state.examHeader?.monHoc);
+      const isVao10 = Boolean(
+        ec?.isCauTrucKHTNVao10 ||
+        (!state.config.hasTuLuan && isKHTN && (ec?.tongDiemP1 === 5.5 || ec?.tongDiemP2 === 3.0))
+      );
+
+      // 1. Phân bổ Tự luận (nếu bật hasTuLuan): trong chế độ 25-75 ưu tiên Sau GK
+      if (state.config.hasTuLuan) {
+        const tlPool = hasBothPhases ? poolSau : flatDvList;
+        if (ec.isCauTruc4213) {
+          const tlTargets = [
+            { lvl: 'hieu', diem: 1.0 },
+            { lvl: 'vanDung', diem: 1.0 },
+            { lvl: 'vanDungCao', diem: 1.0 },
+          ];
+          tlTargets.forEach(({ lvl, diem }) => {
+            const chosen = pickByMaxGap(tlPool);
+            if (!chosen) return;
+            const dv = chosen.dv;
+            dv.tuLuan.subItems.push({
+              id: `tl_${lvl}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              level: lvl,
+              diem,
+              label: '',
+            });
+            dv.tuLuan[lvl] = (Number(dv.tuLuan[lvl]) || 0) + 1;
+            const diemKey = lvl === 'biet' ? 'diemBiet' : lvl === 'hieu' ? 'diemHieu' : lvl === 'vanDung' ? 'diemVanDung' : 'diemVanDungCao';
+            dv.tuLuan[diemKey] = Math.round(((Number(dv.tuLuan[diemKey]) || 0) + diem) * 100) / 100;
+            chosen.current += diem;
+          });
+        } else {
+          const tTuLuan = Math.max(0, Math.round((10.0 - tP1 - tP2 - tP3) * 100) / 100);
+          const soCauTL = Math.max(1, Math.round(tTuLuan));
+          const perDiem = Math.round((tTuLuan / soCauTL) * 100) / 100;
+          for (let i = 0; i < soCauTL; i++) {
+            const lvl = i === 0 ? 'hieu' : i === soCauTL - 1 ? 'vanDung' : 'hieu';
+            const chosen = pickByMaxGap(tlPool);
+            if (!chosen) break;
+            const dv = chosen.dv;
+            dv.tuLuan.subItems.push({
+              id: `tl_${lvl}_${Date.now()}_${i}`,
+              level: lvl,
+              diem: perDiem,
+              label: '',
+            });
+            dv.tuLuan[lvl] = (Number(dv.tuLuan[lvl]) || 0) + 1;
+            const diemKey = lvl === 'hieu' ? 'diemHieu' : 'diemVanDung';
+            dv.tuLuan[diemKey] = Math.round(((Number(dv.tuLuan[diemKey]) || 0) + perDiem) * 100) / 100;
+            chosen.current += perDiem;
           }
-          flatDvList[bestIdx].current += dP2 * 4;
         }
       }
 
-      // Phân bổ P1 + P3
-      const arrP3 = distributeLargestRemainder(soCauP3, [tiLe.biet, tiLe.hieu, tiLe.vanDung]);
-      const arrP1 = distributeLargestRemainder(soCauP1, [tiLe.biet, tiLe.hieu, tiLe.vanDung]);
-      const pool = [];
-      const addPool = (type, lvl, count) => { for (let i = 0; i < count; i++) pool.push({ type, lvl }); };
-      addPool('traLoiNgan', 'biet', arrP3[0]); addPool('traLoiNgan', 'hieu', arrP3[1]); addPool('traLoiNgan', 'vanDung', arrP3[2]);
-      addPool('nhieuLuaChon', 'biet', arrP1[0]); addPool('nhieuLuaChon', 'hieu', arrP1[1]); addPool('nhieuLuaChon', 'vanDung', arrP1[2]);
-      pool.forEach(item => {
-        let bestIdx = -1, maxGap = -Infinity;
-        flatDvList.forEach((u, idx) => {
-          if (u.target <= 0) return;
-          const gap = u.target - u.current;
-          if (gap > maxGap) { maxGap = gap; bestIdx = idx; }
+      // 2. Phân bổ Đúng/Sai (4213 / 25-75 ưu tiên Sau GK)
+      for (let i = 0; i < numTfBlocks; i++) {
+        const chosen = pickByMaxGap(hasBothPhases ? poolSau : flatDvList);
+        if (!chosen) break;
+        const dv = chosen.dv;
+        if (isVao10) {
+          dv.dungSai.hieu += 2;
+          dv.dungSai.vanDung += 2;
+        } else if (ec.isCauTruc4213) {
+          dv.dungSai.biet += 2;
+          dv.dungSai.hieu += 1;
+          dv.dungSai.vanDung += 1;
+        } else {
+          dv.dungSai.biet++; dv.dungSai.hieu++; dv.dungSai.vanDung++; dv.dungSai.vanDungCao++;
+        }
+        chosen.current += dP2 * 4;
+      }
+
+      // 3. Phân bổ P3 + P1
+      if (ec.isCauTruc4213 && state.config.hasTraLoiNgan && soCauP3 === 4) {
+        if (hasBothPhases) {
+          ['hieu', 'vanDung'].forEach(lvl => {
+            const cD = pickByMaxGap(poolDau);
+            if (cD) { cD.dv.traLoiNgan[lvl]++; cD.current += dP3; }
+          });
+          ['hieu', 'vanDung'].forEach(lvl => {
+            const cS = pickByMaxGap(poolSau);
+            if (cS) { cS.dv.traLoiNgan[lvl]++; cS.current += dP3; }
+          });
+        } else {
+          ['hieu', 'hieu', 'vanDung', 'vanDung'].forEach(lvl => {
+            const c = pickByMaxGap(flatDvList);
+            if (c) { c.dv.traLoiNgan[lvl]++; c.current += dP3; }
+          });
+        }
+        // P1: 12 Biết + 4 Hiểu
+        if (hasBothPhases) {
+          const curPtsDau = poolDau.reduce((s, d) => s + d.current, 0);
+          const remPtsDau = Math.max(0, Math.round((budgetDau - curPtsDau) * 100) / 100);
+          const numNlcDau = Math.min(soCauP1, Math.max(0, Math.round(remPtsDau / dP1)));
+          let bietDau = Math.min(12, Math.round(numNlcDau * 0.75));
+          let hieuDau = numNlcDau - bietDau;
+          if (hieuDau > 4) { hieuDau = 4; bietDau = numNlcDau - 4; }
+          let bietSau = 12 - bietDau;
+          let hieuSau = 4 - hieuDau;
+          for (let i = 0; i < bietDau; i++) { const c = pickByMaxGap(poolDau); if (c) { c.dv.nhieuLuaChon.biet++; c.current += dP1; } }
+          for (let i = 0; i < hieuDau; i++) { const c = pickByMaxGap(poolDau); if (c) { c.dv.nhieuLuaChon.hieu++; c.current += dP1; } }
+          for (let i = 0; i < bietSau; i++) { const c = pickByMaxGap(poolSau); if (c) { c.dv.nhieuLuaChon.biet++; c.current += dP1; } }
+          for (let i = 0; i < hieuSau; i++) { const c = pickByMaxGap(poolSau); if (c) { c.dv.nhieuLuaChon.hieu++; c.current += dP1; } }
+        } else {
+          for (let i = 0; i < 12; i++) { const c = pickByMaxGap(flatDvList); if (c) { c.dv.nhieuLuaChon.biet++; c.current += dP1; } }
+          for (let i = 0; i < 4; i++) { const c = pickByMaxGap(flatDvList); if (c) { c.dv.nhieuLuaChon.hieu++; c.current += dP1; } }
+        }
+      } else {
+        const arrP3 = distributeLargestRemainder(soCauP3, [tiLe.biet, tiLe.hieu, tiLe.vanDung]);
+        const arrP1 = distributeLargestRemainder(soCauP1, [tiLe.biet, tiLe.hieu, tiLe.vanDung]);
+        const pool = [];
+        const addPool = (type, lvl, count) => { for (let i = 0; i < count; i++) pool.push({ type, lvl }); };
+        addPool('traLoiNgan', 'biet', arrP3[0]); addPool('traLoiNgan', 'hieu', arrP3[1]); addPool('traLoiNgan', 'vanDung', arrP3[2]);
+        addPool('nhieuLuaChon', 'biet', arrP1[0]); addPool('nhieuLuaChon', 'hieu', arrP1[1]); addPool('nhieuLuaChon', 'vanDung', arrP1[2]);
+        pool.forEach(item => {
+          const c = pickByMaxGap(flatDvList);
+          if (!c) return;
+          c.dv[item.type][item.lvl]++;
+          c.current += (item.type === 'traLoiNgan' ? dP3 : dP1);
         });
-        if (bestIdx === -1) return;
-        const { ti, di } = flatDvList[bestIdx];
-        topics[ti].donViKienThuc[di][item.type][item.lvl]++;
-        flatDvList[bestIdx].current += dP1;
-      });
+      }
       return { matrix: topics };
     }),
 

@@ -308,21 +308,38 @@ export default function Step3_Specification() {
       ? (khtnConfig?.lop || '8')
       : (examHeader?.grade || examHeader?.lop || '');
 
+    const cuoiKiLabel = config.isCuoiKi === '25-75'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 25% TRƯỚC GIỮA KÌ - 75% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '30-70'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 30% TRƯỚC GIỮA KÌ - 70% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '20-80'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 20% TRƯỚC GIỮA KÌ - 80% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '2.25-7.75'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 22,5% TRƯỚC GIỮA KÌ - 77,5% SAU GIỮA KÌ)'
+      : '';
+    const cuoiKiContextNote = cuoiKiLabel
+      ? `\n- Lưu ý kì thi: Đây là đề ${cuoiKiLabel}. Hãy viết YCCĐ bám sát đúng trọng tâm kiến thức từng giai đoạn được gắn nhãn (Trước giữa kì / Sau giữa kì) dưới đây.\n`
+      : '';
+
     let prompt = '';
     if (isCauTrucKHTNVao10) {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi Tuyển sinh vào lớp 10 THPT môn ${monHoc} (chương trình THCS - chủ yếu lớp 9) theo Quyết định 1038/QĐ-SGDĐT của Sở GD&ĐT Hải Phòng (Chương trình GDPT 2018). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi Tuyển sinh vào lớp 10 THPT môn ${monHoc} (chương trình THCS - chủ yếu lớp 9) theo Quyết định 1038/QĐ-SGDĐT của Sở GD&ĐT Hải Phòng (Chương trình GDPT 2018). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở 3 mức độ (Nhận biết, Thông hiểu, Vận dụng). Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     } else {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn ${monHoc}${lop ? ` lớp ${lop}` : ''} theo Chương trình GDPT 2018 (Công văn 4956/SGDĐT). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn ${monHoc}${lop ? ` lớp ${lop}` : ''} theo Chương trình GDPT 2018 (Công văn 4956/SGDĐT${examConfig?.isCauTruc4213 ? ' - Cấu trúc 4-2-1-3' : ''}). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở các mức độ cụ thể. Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     }
 
     dvList.forEach((dv, index) => {
       // Tính tổng số lượng câu/ý của từng mức độ cho ĐVKT này
-      const sumBiet = (dv.nhieuLuaChon?.biet || 0) + (dv.dungSai?.biet || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.biet || 0) : 0) + (typeof dv.tuLuan?.biet === 'object' ? dv.tuLuan.biet.y : (dv.tuLuan?.biet || 0));
-      const sumHieu = (dv.nhieuLuaChon?.hieu || 0) + (dv.dungSai?.hieu || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.hieu || 0) : 0) + (typeof dv.tuLuan?.hieu === 'object' ? dv.tuLuan.hieu.y : (dv.tuLuan?.hieu || 0));
-      const sumVD = (dv.nhieuLuaChon?.vanDung || 0) + (dv.dungSai?.vanDung || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.vanDung || 0) : 0) + (typeof dv.tuLuan?.vanDung === 'object' ? dv.tuLuan.vanDung.y : (dv.tuLuan?.vanDung || 0));
-      const sumVDC = isCauTrucKHTNVao10 ? 0 : ((Number(dv.dungSai?.vanDungCao) || 0) + (Number(dv.tuLuan?.vanDungCao) || 0));
+      const tlSubItems = Array.isArray(dv.tuLuan?.subItems) ? dv.tuLuan.subItems : [];
+      const tlCount = (lvl) => tlSubItems.length > 0
+        ? tlSubItems.filter(s => s.level === lvl).length
+        : (typeof dv.tuLuan?.[lvl] === 'object' ? (Number(dv.tuLuan[lvl]?.y) || 0) : (Number(dv.tuLuan?.[lvl]) || 0));
+      const sumBiet = (dv.nhieuLuaChon?.biet || 0) + (dv.dungSai?.biet || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.biet || 0) : 0) + (config.hasTuLuan ? tlCount('biet') : 0);
+      const sumHieu = (dv.nhieuLuaChon?.hieu || 0) + (dv.dungSai?.hieu || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.hieu || 0) : 0) + (config.hasTuLuan ? tlCount('hieu') : 0);
+      const sumVD = (dv.nhieuLuaChon?.vanDung || 0) + (dv.dungSai?.vanDung || 0) + (config.hasTraLoiNgan ? (dv.traLoiNgan?.vanDung || 0) : 0) + (config.hasTuLuan ? tlCount('vanDung') : 0);
+      const sumVDC = isCauTrucKHTNVao10 ? 0 : ((Number(dv.dungSai?.vanDungCao) || 0) + (config.hasTraLoiNgan ? (Number(dv.traLoiNgan?.vanDungCao) || 0) : 0) + (config.hasTuLuan ? tlCount('vanDungCao') : 0));
 
       let requiredLevels = [];
       if (sumBiet > 0) requiredLevels.push("Nhận biết");
@@ -333,6 +350,9 @@ export default function Step3_Specification() {
       // Nếu bài học này có câu hỏi thì mới yêu cầu AI viết YCCĐ
       if (requiredLevels.length > 0) {
         prompt += `**${index + 1}. ${dv.noiDung || 'Chưa rõ'}**\n`;
+        if (config.isCuoiKi) {
+          prompt += `- Giai đoạn kiến thức: ${dv.isNuaDauKi ? 'Trước giữa kì (thuộc 25% đầu kì)' : 'Sau giữa kì (thuộc 75% trọng tâm cuối kì)'}\n`;
+        }
         if (isKHTNMon) {
           const reqWithCodes = [];
           if (sumBiet > 0) reqWithCodes.push(`  + Nhận biết [${getRowKhtnCode(dv, 'biet')}]`);
@@ -489,7 +509,14 @@ export default function Step3_Specification() {
               {isFirstDvRow && (
                 <td rowSpan={dvTotalRows} className="border border-slate-300 p-2 text-slate-700 align-top text-sm font-semibold group">
                   <div className="flex flex-col justify-between h-full min-h-[60px] gap-1">
-                    <span>{dv.noiDung ? `- ${dv.noiDung}` : <span className="text-gray-400 italic">...</span>}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{dv.noiDung ? `- ${dv.noiDung}` : <span className="text-gray-400 italic">...</span>}</span>
+                      {config.isCuoiKi && (
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${dv.isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                          {dv.isNuaDauKi ? 'Trước GK' : 'Sau GK'}
+                        </span>
+                      )}
+                    </div>
                     {dv.yeuCauCanDat && dv.yeuCauCanDat.trim() && (
                       <button
                         type="button"

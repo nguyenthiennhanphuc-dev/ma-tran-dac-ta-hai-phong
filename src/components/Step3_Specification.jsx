@@ -454,18 +454,31 @@ export default function Step3_Specification() {
       ? (khtnConfig?.lop || '8')
       : (examHeader?.lop || examHeader?.monHoc?.match(/\b([6-9]|1[0-2])\b/)?.[0] || '');
 
+    const cuoiKiLabel = config.isCuoiKi === '25-75'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 25% TRƯỚC GIỮA KÌ - 75% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '30-70'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 30% TRƯỚC GIỮA KÌ - 70% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '20-80'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 20% TRƯỚC GIỮA KÌ - 80% SAU GIỮA KÌ)'
+      : config.isCuoiKi === '2.25-7.75'
+      ? 'CUỐI HỌC KÌ (TỈ LỆ 22,5% TRƯỚC GIỮA KÌ - 77,5% SAU GIỮA KÌ)'
+      : '';
+    const cuoiKiContextNote = cuoiKiLabel
+      ? `\n- Lưu ý kì thi: Đây là đề ${cuoiKiLabel}. Hãy viết YCCĐ bám sát đúng trọng tâm kiến thức từng giai đoạn được gắn nhãn (Trước giữa kì / Sau giữa kì) dưới đây.\n`
+      : '';
+
     let prompt = '';
     if (isCauTrucKHTNVao10) {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi Tuyển sinh vào lớp 10 THPT môn ${monHoc} (chương trình THCS - chủ yếu lớp 9) theo Quyết định 1038/QĐ-SGDĐT của Sở GD&ĐT Hải Phòng (Chương trình GDPT 2018). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi Tuyển sinh vào lớp 10 THPT môn ${monHoc} (chương trình THCS - chủ yếu lớp 9) theo Quyết định 1038/QĐ-SGDĐT của Sở GD&ĐT Hải Phòng (Chương trình GDPT 2018). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở 3 mức độ (Nhận biết, Thông hiểu, Vận dụng). Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     } else if (isCauTrucCongNghe8_7030) {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn Công nghệ lớp 8 theo Chương trình GDPT 2018 (Cấu trúc 70% Trắc nghiệm - 30% Tự luận: 40% Biết - 30% Hiểu - 20% Vận dụng - 10% Vận dụng cao · 45 phút). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng môn Công nghệ lớp 8 cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn Công nghệ lớp 8 theo Chương trình GDPT 2018 (Cấu trúc 70% Trắc nghiệm - 30% Tự luận: 40% Biết - 30% Hiểu - 20% Vận dụng - 10% Vận dụng cao · 45 phút). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng môn Công nghệ lớp 8 cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở các mức độ cụ thể (Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao). Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     } else if (isCauTrucToan8_5050) {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn Toán lớp 8 theo Chương trình GDPT 2018 (Cấu trúc 50% Trắc nghiệm - 50% Tự luận: 30% Biết - 40% Hiểu - 20% Vận dụng - 10% Vận dụng cao). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng chương trình Toán lớp 8 cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn Toán lớp 8 theo Chương trình GDPT 2018 (Cấu trúc 50% Trắc nghiệm - 50% Tự luận: 30% Biết - 40% Hiểu - 20% Vận dụng - 10% Vận dụng cao). Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng chương trình Toán lớp 8 cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở các mức độ cụ thể (Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao). Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     } else {
-      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn ${monHoc}${lop ? ` lớp ${lop}` : ''} theo Chương trình GDPT 2018${isKHTNMon ? ' (Công văn 4956/SGDĐT)' : ''}. Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.\n\n`;
+      prompt = `Đóng vai chuyên gia xây dựng ma trận đặc tả đề thi môn ${monHoc}${lop ? ` lớp ${lop}` : ''} theo Chương trình GDPT 2018${isKHTNMon ? ' (Công văn 4956/SGDĐT - Cấu trúc 4-2-1-3)' : ''}. Hãy viết "Yêu cầu cần đạt" bám sát chuẩn kiến thức, kĩ năng cho Chủ đề: ${topic.tenChuDe || 'Chưa rõ'}.${cuoiKiContextNote}\n\n`;
       prompt += `Dựa vào ma trận đề thi, các Nội dung/Đơn vị kiến thức dưới đây yêu cầu đánh giá ở các mức độ cụ thể. Bạn CHỈ ĐƯỢC VIẾT Yêu cầu cần đạt tương ứng với các mức độ được giao:\n\n`;
     }
 
@@ -492,6 +505,9 @@ export default function Step3_Specification() {
       // Nếu bài học này có câu hỏi thì mới yêu cầu AI viết YCCĐ
       if (requiredLevels.length > 0) {
         prompt += `**${index + 1}. ${dv.noiDung || 'Chưa rõ'}**\n`;
+        if (config.isCuoiKi) {
+          prompt += `- Giai đoạn kiến thức: ${dv.isNuaDauKi ? 'Trước giữa kì (thuộc 25% đầu kì)' : 'Sau giữa kì (thuộc 75% trọng tâm cuối kì)'}\n`;
+        }
         if (isKHTNMon) {
           const reqWithCodes = [];
           if (sumBiet > 0) reqWithCodes.push(`  + Nhận biết [${getRowKhtnCode(dv, 'biet')}]`);
@@ -701,7 +717,14 @@ export default function Step3_Specification() {
               {isFirstDvRow && (
                 <td rowSpan={dvTotalRows} className="border border-slate-300 p-2 text-slate-700 align-top text-sm font-semibold group">
                   <div className="flex flex-col justify-between h-full min-h-[60px] gap-1">
-                    <span>{dv.noiDung ? `- ${dv.noiDung}` : <span className="text-gray-400 italic">...</span>}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{dv.noiDung ? `- ${dv.noiDung}` : <span className="text-gray-400 italic">...</span>}</span>
+                      {config.isCuoiKi && (
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${dv.isNuaDauKi ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                          {dv.isNuaDauKi ? 'Trước GK' : 'Sau GK'}
+                        </span>
+                      )}
+                    </div>
                     {dv.yeuCauCanDat && dv.yeuCauCanDat.trim() && (
                       <button
                         type="button"

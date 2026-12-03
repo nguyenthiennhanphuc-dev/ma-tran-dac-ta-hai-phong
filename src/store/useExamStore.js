@@ -9,6 +9,7 @@ import { geographyIndicators } from '../components/data/geographyIndicators';
 import { khtnAllIndicators } from '../components/data/khtnIndicators';
 import { suggestKhtnCode, getRowKhtnCode, detectPhanMon } from '../data/khtnCompetencyData';
 import { generateKhtnVao10Matrix, KHTN_VAO10_CONFIG, KHTN_VAO10_SAMPLE_TOPICS } from '../data/khtnVao10Data';
+import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
 import {
   isTheoryOrRecognitionOnlyLesson,
   isBasicTheoryNoVanDung,
@@ -1221,38 +1222,18 @@ export const useExamStore = create(
       })),
 
       importYccdFromAIText: (topicId, rawText) => set((state) => {
-        let newMatrix = [...state.matrix];
+        const newMatrix = [...state.matrix];
         const topicIndex = newMatrix.findIndex(t => t.id === topicId);
         if (topicIndex === -1) return state;
 
-        // Chia v─ân bß║ún th├ánh c├íc d├▓ng
-        const lines = rawText.split('\n');
-        let currentDvIndex = -1;
-        let yccdBlocks = {};
-
-        for (let line of lines) {
-          // D├▓ t├¼m c├íc d├▓ng ti├¬u ─æß╗ü c├│ chß╗⌐a sß╗æ thß╗⌐ tß╗▒: "1.", "**1.**", "1)", "**1**"
-          // Regex n├áy bß║»t chß╗» sß╗æ ─æß╗⌐ng ─æß║ºu (c├│ thß╗â bß╗ìc bß╗ƒi dß║Ñu in ─æß║¡m/gß║ích ch├ón)
-          const match = line.match(/^\s*(?:\*\*|__)?(\d+)(?:\.|\))?(?:\*\*|__)?\s+/);
-
-          if (match) {
-            const num = parseInt(match[1], 10);
-            currentDvIndex = num - 1; // Mß║úng bß║»t ─æß║ºu tß╗½ 0
-            if (!yccdBlocks[currentDvIndex]) yccdBlocks[currentDvIndex] = [];
-          } else {
-            // Nß║┐u ─æang ß╗ƒ trong block cß╗ºa mß╗Öt B├ái hß╗ìc v├á d├▓ng kh├┤ng trß╗æng, th├¼ l╞░u d├▓ng ─æ├│ lß║íi
-            if (currentDvIndex >= 0 && line.trim() !== '') {
-              yccdBlocks[currentDvIndex].push(line.trim());
-            }
-          }
-        }
-
-        // Đổ dữ liệu YCCĐ vào đúng ĐVKT tương ứng
+        // Đổ dữ liệu YCCĐ vào đúng ĐVKT tương ứng (ưu tiên khớp tên bài, fallback theo số thứ tự)
         const dvList = newMatrix[topicIndex].donViKienThuc || [];
+        const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
         const isKHTN = isKHTNSubject(state.examHeader?.monHoc);
         dvList.forEach((dv, index) => {
-          if (yccdBlocks[index] && yccdBlocks[index].length > 0) {
-            let blockLines = yccdBlocks[index];
+          const parsedLines = yccdMap.get(index);
+          if (parsedLines && parsedLines.length > 0) {
+            let blockLines = parsedLines;
             if (isKHTN) {
               blockLines = blockLines.map(l => {
                 if (/\[(NT[1-7]|TH[1-6]|VD[12])\]/i.test(l)) return l;

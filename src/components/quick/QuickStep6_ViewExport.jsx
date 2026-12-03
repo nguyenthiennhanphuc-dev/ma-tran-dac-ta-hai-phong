@@ -602,7 +602,7 @@ export default function Step4_GenerateExam() {
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-orange-50/30 border-orange-200'}`}>
                     <div className="flex justify-between items-center font-bold text-orange-800 mb-3 border-b border-orange-200 pb-2">
                       <div className="flex-1 flex flex-col gap-1">
-                        <span>{(isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? `Câu ${12 + qIndex + 1}.` : `Câu ${qIndex + 1}.`} <span className="text-sm font-normal text-slate-500 italic">(Gồm {qChunk.length} ý)</span></span>
+                        <span>{(isCauTrucToan3223 || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) ? `Câu ${12 + qIndex + 1}.` : (isCauTruc4213 && config.isContinuousNumbering !== false) ? `Câu ${16 + qIndex + 1}.` : `Câu ${qIndex + 1}.`} <span className="text-sm font-normal text-slate-500 italic">(Gồm {qChunk.length} ý)</span></span>
                         {slotData?.noiDung && <span className="text-sm font-normal text-slate-700 mt-1">{slotData.noiDung.replace(/^(?:\*\*|__)?Câu\s*\d+\s*(?:\.|:|\))?(?:\*\*|__)?\s*/i, '')}</span>}
                       </div>
                       <div className="flex items-center gap-2">
@@ -730,7 +730,7 @@ export default function Step4_GenerateExam() {
                 return (
                   <div key={qIndex} className={`p-4 border rounded-lg text-slate-700 ${slotData ? 'bg-green-50 border-green-300' : 'bg-emerald-50/30 border-emerald-200'}`}>
                     <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-emerald-800">{isCauTrucToan8_5050 ? `Câu ${13 + qIndex + 1}.` : isCauTrucToan3223 ? `Câu ${14 + qIndex + 1}.` : `Câu ${qIndex + 1}.`}</span>
+                      <span className="font-bold text-emerald-800">{isCauTrucToan8_5050 ? `Câu ${13 + qIndex + 1}.` : isCauTrucToan3223 ? `Câu ${14 + qIndex + 1}.` : (isCauTruc4213 && config.isContinuousNumbering !== false) ? `Câu ${18 + qIndex + 1}.` : `Câu ${qIndex + 1}.`}</span>
                       <div className="flex items-center gap-2">
                         {slotData && (
                           <>
@@ -855,6 +855,8 @@ export default function Step4_GenerateExam() {
                             ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${17 + qIndex + 1}.`) 
                             : isCauTrucToan3223 
                             ? (qChunk[0]?.qLabel ? `${qChunk[0].qLabel}.` : `Câu ${18 + qIndex + 1}.`) 
+                            : (isCauTruc4213 && config.isContinuousNumbering !== false)
+                            ? `Câu ${22 + qIndex + 1}.`
                             : `Câu ${qIndex + 1}.`}
                           <span className="text-sm font-normal text-red-600 ml-2">({Math.round(qChunk.reduce((s, item) => s + (item.diem || 0), 0) * 100) / 100} điểm)</span>
                           {kienThucQ === 'hinh_hoc' && <span className="ml-2 text-xs font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">📐 Hình học</span>}

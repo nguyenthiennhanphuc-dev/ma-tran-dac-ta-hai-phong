@@ -548,7 +548,11 @@ export const exportToWord = async (options = {}) => {
 
   // === TÍNH MAP CÂU SỐ TRONG KHUNG ĐỀ CHO TỪNG Ô ===
   const qMap = {};
-  const isCont = isCauTrucKHTNVao10 ? false : ((isKHTNMon || isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : (examConfig.isCauTruc4213 ? false : config.isContinuousNumbering));
+  const isCont = isCauTrucKHTNVao10
+    ? false
+    : (examConfig.isCauTruc4213
+      ? (config.isContinuousNumbering !== false)
+      : ((isKHTNMon || isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : config.isContinuousNumbering));
   let nlcC = 1;
   matrix.forEach((t, ti) => {
     (t.donViKienThuc || []).forEach((dv, di) => {
@@ -569,55 +573,123 @@ export const exportToWord = async (options = {}) => {
   });
   const totalNLC = nlcC - 1;
   let dsCauCurrent = isCont ? totalNLC + 1 : 1;
-  matrix.forEach((t, ti) => {
-    let topicDsYC = 0;
-    (t.donViKienThuc || []).forEach((dv, di) => {
-      ['biet','hieu','vanDung'].forEach(lvl => {
-        let n = Number(dv.dungSai?.[lvl]) || 0;
-        if (lvl === 'vanDung') n += Number(dv.dungSai?.vanDungCao) || 0;
-        if (n > 0) {
-          const sc = Math.floor(topicDsYC / 4) + dsCauCurrent;
-          const ec = Math.floor((topicDsYC + n - 1) / 4) + dsCauCurrent;
-          const sy = ['a','b','c','d'][topicDsYC % 4];
-          const ey = ['a','b','c','d'][(topicDsYC + n - 1) % 4];
-          if (isCauTrucKHTNVao10) {
-            if (lvl === 'hieu' && n === 2) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý a, b`;
-            } else if (lvl === 'vanDung' && n === 2) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý c, d`;
-            } else {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý ${sy}`;
-            }
-          } else if (isCauTrucCongNghe8_7030) {
-            if (lvl === 'biet' && n === 2) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý a, b`;
-            } else if (lvl === 'hieu' && n === 2) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý c, d`;
-            } else {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý ${sy}`;
-            }
-          } else if (isKHTNMon || isCauTrucToan8_5050) {
-            if (lvl === 'biet' && n === 2) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý a, b`;
-            } else if (lvl === 'hieu' && n === 1) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý c`;
-            } else if (lvl === 'vanDung' && n === 1) {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý d`;
-            } else {
-              qMap[`${ti}_${di}_ds_${lvl}`] = `C${sc} ý ${sy}`;
-            }
-          } else {
-            qMap[`${ti}_${di}_ds_${lvl}`] = { s: sc, e: ec, sy, ey };
-          }
-          topicDsYC += n;
+  let totalDSCau = 0;
+
+  if (isKHTNMon || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030) {
+    const buildDsChunks = (buckets) => {
+      buckets.vanDung = [...buckets.vanDung, ...buckets.vanDungCao];
+      buckets.vanDungCao = [];
+      const totalItems = buckets.biet.length + buckets.hieu.length + buckets.vanDung.length;
+      const numQ = Math.ceil(totalItems / 4);
+      const chunks = [];
+      for (let i = 0; i < numQ; i++) {
+        const chunk = [];
+        if (isCauTrucKHTNVao10) {
+          if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+          if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+          if (buckets.vanDung.length > 0) chunk.push(buckets.vanDung.shift());
+          if (buckets.vanDung.length > 0) chunk.push(buckets.vanDung.shift());
+        } else if (isCauTrucCongNghe8_7030) {
+          if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+          if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+          if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+          if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+        } else {
+          if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+          if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+          if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+          if (buckets.vanDung.length > 0) chunk.push(buckets.vanDung.shift());
         }
+        while (chunk.length < 4) {
+          if (isCauTrucKHTNVao10) {
+            if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+            else if (buckets.vanDung.length > 0) chunk.push(buckets.vanDung.shift());
+            else if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+            else break;
+          } else {
+            if (buckets.biet.length > 0) chunk.push(buckets.biet.shift());
+            else if (buckets.hieu.length > 0) chunk.push(buckets.hieu.shift());
+            else if (buckets.vanDung.length > 0) chunk.push(buckets.vanDung.shift());
+            else break;
+          }
+        }
+        const order = { biet: 1, hieu: 2, vanDung: 3, vanDungCao: 4 };
+        chunk.sort((a, b) => order[a.lvl] - order[b.lvl]);
+        if (chunk.length > 0) chunks.push(chunk);
+      }
+      return chunks;
+    };
+
+    const allDsChunks = [];
+    if (config.groupTfByTopic) {
+      matrix.forEach((t, ti) => {
+        const b = { biet: [], hieu: [], vanDung: [], vanDungCao: [] };
+        (t.donViKienThuc || []).forEach((dv, di) => {
+          ['biet', 'hieu', 'vanDung', 'vanDungCao'].forEach(lvl => {
+            const cnt = Number(dv.dungSai?.[lvl]) || 0;
+            for (let k = 0; k < cnt; k++) {
+              b[lvl].push({ ti, di, lvl, outLvl: lvl === 'vanDungCao' ? 'vanDung' : lvl });
+            }
+          });
+        });
+        allDsChunks.push(...buildDsChunks(b));
+      });
+    } else {
+      const b = { biet: [], hieu: [], vanDung: [], vanDungCao: [] };
+      matrix.forEach((t, ti) => {
+        (t.donViKienThuc || []).forEach((dv, di) => {
+          ['biet', 'hieu', 'vanDung', 'vanDungCao'].forEach(lvl => {
+            const cnt = Number(dv.dungSai?.[lvl]) || 0;
+            for (let k = 0; k < cnt; k++) {
+              b[lvl].push({ ti, di, lvl, outLvl: lvl === 'vanDungCao' ? 'vanDung' : lvl });
+            }
+          });
+        });
+      });
+      allDsChunks.push(...buildDsChunks(b));
+    }
+
+    const groupedDsLabels = {};
+    allDsChunks.forEach((chunk, qIdx) => {
+      const cNum = dsCauCurrent + qIdx;
+      chunk.forEach((it, yIdx) => {
+        const mapKey = `${it.ti}_${it.di}_ds_${it.outLvl}`;
+        const letter = ['a', 'b', 'c', 'd'][yIdx] || '';
+        if (!groupedDsLabels[mapKey]) groupedDsLabels[mapKey] = {};
+        if (!groupedDsLabels[mapKey][cNum]) groupedDsLabels[mapKey][cNum] = [];
+        if (letter) groupedDsLabels[mapKey][cNum].push(letter);
       });
     });
-    if (topicDsYC > 0) {
-      dsCauCurrent += Math.ceil(topicDsYC / 4);
-    }
-  });
-  const totalDSCau = dsCauCurrent - (isCont ? totalNLC + 1 : 1);
+
+    Object.entries(groupedDsLabels).forEach(([mapKey, byCau]) => {
+      qMap[mapKey] = Object.entries(byCau)
+        .map(([cNum, letters]) => `C${cNum} ý ${letters.join(', ')}`)
+        .join('; ');
+    });
+    totalDSCau = allDsChunks.length;
+  } else {
+    matrix.forEach((t, ti) => {
+      let topicDsYC = 0;
+      (t.donViKienThuc || []).forEach((dv, di) => {
+        ['biet','hieu','vanDung'].forEach(lvl => {
+          let n = Number(dv.dungSai?.[lvl]) || 0;
+          if (lvl === 'vanDung') n += Number(dv.dungSai?.vanDungCao) || 0;
+          if (n > 0) {
+            const sc = Math.floor(topicDsYC / 4) + dsCauCurrent;
+            const ec = Math.floor((topicDsYC + n - 1) / 4) + dsCauCurrent;
+            const sy = ['a','b','c','d'][topicDsYC % 4];
+            const ey = ['a','b','c','d'][(topicDsYC + n - 1) % 4];
+            qMap[`${ti}_${di}_ds_${lvl}`] = { s: sc, e: ec, sy, ey };
+            topicDsYC += n;
+          }
+        });
+      });
+      if (topicDsYC > 0) {
+        dsCauCurrent += Math.ceil(topicDsYC / 4);
+      }
+    });
+    totalDSCau = dsCauCurrent - (isCont ? totalNLC + 1 : 1);
+  }
   if (config.hasTraLoiNgan) {
     let tlnC = isCont ? (totalNLC + 1) + totalDSCau : 1;
     matrix.forEach((t, ti) => {
@@ -1862,7 +1934,11 @@ export const exportToWord = async (options = {}) => {
 
     // BIẾN ĐẾM TOÀN CỤC CHO ĐÁNH SỐ CÂU HỎI LIÊN TỤC (ĐỀ THI)
     let globalQuestionIndex = 1;
-    const isContinuous = (examConfig.isCauTruc4213 || isCauTrucKHTNVao10) ? false : ((isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : config.isContinuousNumbering);
+    const isContinuous = isCauTrucKHTNVao10
+      ? false
+      : (examConfig.isCauTruc4213
+        ? (config.isContinuousNumbering !== false)
+        : ((isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : config.isContinuousNumbering));
 
     // === LOGIC TIÊU ĐỀ PHẦN ĐỘNG THEO TỰ LUẬN ===
     const hasTuLuanMode = config.hasTuLuan;
@@ -2473,7 +2549,11 @@ export const exportToWord = async (options = {}) => {
 
     // BIẾN ĐẾM TOÀN CỤC CHO ĐÁNH SỐ CÂU HỎI LIÊN TỤC (ĐÁP ÁN)
     let globalAnswerIndex = 1;
-    const isContinuousAK = (examConfig.isCauTruc4213 || isCauTrucKHTNVao10) ? false : ((isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : config.isContinuousNumbering);
+    const isContinuousAK = isCauTrucKHTNVao10
+      ? false
+      : (examConfig.isCauTruc4213
+        ? (config.isContinuousNumbering !== false)
+        : ((isCauTrucToan8_5050 || isCauTrucToan3223 || isCauTrucCongNghe8_7030) ? true : config.isContinuousNumbering));
     const hasTuLuanModeAK = config.hasTuLuan;
 
     // PHẦN TRẮC NGHIỆM (nếu có Tự luận) — cho đáp án — BỎ QUA khi mẫu Bộ 2025 hoặc Toán 8 50-50
@@ -2492,7 +2572,9 @@ export const exportToWord = async (options = {}) => {
     // ---------- DẠNG 1 / PHẦN I: BẢNG ĐÁP ÁN TRẮC NGHIỆM ----------
     const totalMCQ = getTotalY('nhieuLuaChon');
     if (totalMCQ > 0) {
-      const d1TitleAK = (isCauTrucToan8_5050 || isCauTrucCongNghe8_7030)
+      const d1TitleAK = examConfig.isCauTruc4213
+        ? `I. Trắc nghiệm nhiều lựa chọn (Mỗi câu trả lời đúng được ${String(examConfig.diemMoiCauP1).replace('.', ',')} điểm)`
+        : (isCauTrucToan8_5050 || isCauTrucCongNghe8_7030)
         ? `PHẦN I. Trắc nghiệm nhiều phương án lựa chọn (Mỗi câu trả lời đúng được 0,25 điểm)`
         : (isMinistry
           ? `Phần I.`
@@ -2552,7 +2634,9 @@ export const exportToWord = async (options = {}) => {
     const soCauTF = Math.ceil(totalTF / 4);
     if (soCauTF > 0) {
       if (!isContinuousAK) globalAnswerIndex = 1;
-      const d2TitleAK = (isCauTrucToan8_5050 || isCauTrucCongNghe8_7030)
+      const d2TitleAK = examConfig.isCauTruc4213
+        ? `II. Trắc nghiệm đúng sai (Mỗi ý đúng được ${String(examConfig.diemMoiYP2).replace('.', ',')} điểm)`
+        : (isCauTrucToan8_5050 || isCauTrucCongNghe8_7030)
         ? `PHẦN II. Trắc nghiệm Đúng/Sai`
         : (isMinistry
           ? `Phần II`
@@ -2769,7 +2853,9 @@ export const exportToWord = async (options = {}) => {
           }));
           answerKeyParagraphs.push(new Paragraph({ text: "", spacing: { after: 200 } }));
         } else {
-          const d3TitleAK = hasTuLuanModeAK
+          const d3TitleAK = examConfig.isCauTruc4213
+            ? `III. Trắc nghiệm trả lời ngắn (Mỗi câu đúng được ${String(examConfig.diemMoiYP3).replace('.', ',')} điểm)`
+            : hasTuLuanModeAK
             ? `DẠNG 3. Trắc nghiệm Trả lời ngắn (Mỗi câu đúng được ${examConfig.diemMoiYP3} điểm)`
             : `PHẦN III. Trắc nghiệm Trả lời ngắn (Mỗi câu đúng được ${examConfig.diemMoiYP3} điểm)`;
           answerKeyParagraphs.push(new Paragraph({
@@ -2783,7 +2869,7 @@ export const exportToWord = async (options = {}) => {
             const dapAn = slotData?.dapAnDung || '...';
             answerKeyParagraphs.push(new Paragraph({
               children: [
-                new TextRun({ text: `${examConfig.isCauTruc4213 ? `III.${displayNum}` : `Câu ${displayNum}`}: `, bold: true, size: 28, font: "Times New Roman" }),
+                new TextRun({ text: `${(examConfig.isCauTruc4213 && !isContinuousAK) ? `III.${displayNum}` : `Câu ${displayNum}`}: `, bold: true, size: 28, font: "Times New Roman" }),
                 ...parseMixedTextToRuns(String(dapAn).replace(/\*\*/g, '').trim(), 28, "Times New Roman", mathMode)
               ],
               spacing: { after: 60 }
