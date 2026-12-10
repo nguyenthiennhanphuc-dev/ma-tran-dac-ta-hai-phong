@@ -7,7 +7,7 @@ import Latex from 'react-latex-next';
 import ClientGraph from './ClientGraph';
 import { getRowKhtnCode } from '../data/khtnCompetencyData';
 import { parseExamDraft, cleanYContent, mapTL4Draft } from '../utils/examDraftParser';
-import { computePhaseBreakdown, buildKhungDe4213Text, assignQuestionsToSlots } from '../utils/examPromptHelper';
+import { computePhaseBreakdown, buildKhungDe4213Text, assignQuestionsToSlots, resolveExamStructureFlags, copyTextToClipboard } from '../utils/examPromptHelper';
 
 export { parseExamDraft };
 
@@ -440,6 +440,7 @@ export default function Step5_AIGenerator() {
   const { matrix, config, examConfig, tuLuanConfig, examHeader, khtnConfig, draftQuestions, setDraftQuestions, examSlots, pushToExamSlot, clearExamSlot } = useExamStore();
   const [examContent, setExamContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
+  const [manualCopyPrompt, setManualCopyPrompt] = useState('');
   const [parseError, setParseError] = useState('');
   const [selectedDrafts, setSelectedDrafts] = useState([]);
   // [FEATURE: Hình ảnh] Checkbox ưu tiên hình ảnh khi sinh đề
@@ -447,37 +448,26 @@ export default function Step5_AIGenerator() {
 
   const hasManualTLConfig = tuLuanConfig?.questions?.length > 0 && tuLuanConfig.questions.some(q => q.subItems?.length > 0);
 
-  const monHocCurrent = examHeader?.monHoc || '';
-  const isKHTNMonCurrent = /khoa\s*học\s*tự\s*nhiên|khoa\s*hoc\s*tu\s*nhien|khtn/i.test(monHocCurrent);
-  const isCongNgheMonCurrent = /công\s*nghệ|cong\s*nghe/i.test(monHocCurrent);
-  const isToanMonCurrent = /toán|toan/i.test(monHocCurrent);
-
-  const isKHTNCurrent = isKHTNMonCurrent || examConfig?.subject === 'khtn' || examConfig?.isCauTruc4213 || examConfig?.isCauTrucKHTNVao10;
-  const isCauTrucKHTNVao10Current = Boolean(
-    examConfig?.isCauTrucKHTNVao10 ||
-    (!config.hasTuLuan && isKHTNCurrent && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
-    (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTNCurrent && !config.hasTuLuan)
-  );
-  const isCauTruc4213Current = isKHTNCurrent && !isCauTrucKHTNVao10Current && (examConfig?.isCauTruc4213 !== false);
-  const isCauTrucToan3223 = isToanMonCurrent && Boolean(examConfig?.isCauTrucToan3223);
-  const isCauTrucToan8_5050 = isToanMonCurrent && Boolean(examConfig?.isCauTrucToan8_5050);
-  const isCauTrucCongNghe8_7030 = isCongNgheMonCurrent && Boolean(examConfig?.isCauTrucCongNghe8_7030);
+  const resolvedStructure = resolveExamStructureFlags(examHeader, examConfig, config);
+  const isKHTNCurrent = resolvedStructure.isKHTNMon;
+  const isCauTrucKHTNVao10Current = resolvedStructure.isCauTrucKHTNVao10;
+  const isCauTruc4213Current = resolvedStructure.isCauTruc4213;
+  const isCauTrucToan3223 = resolvedStructure.isCauTrucToan3223;
+  const isCauTrucToan8_5050 = resolvedStructure.isCauTrucToan8_5050;
+  const isCauTrucCongNghe8_7030 = resolvedStructure.isCauTrucCongNghe8_7030;
 
   const handleCopyExamPrompt = async () => {
+    setManualCopyPrompt('');
     const monHoc = examHeader?.monHoc || '';
     const monHocName = monHoc || '........................';
     const isHoaMon = /hóa|hoá/i.test(monHoc);
     const isToanMon = /toán|toan/i.test(monHoc);
     const isSinhMon = /sinh/i.test(monHoc);
     const isCongNgheMon = /công\s*nghệ|cong\s*nghe/i.test(monHoc);
-    const isKHTNMon = /khoa\s*học\s*tự\s*nhiên|khoa\s*hoc\s*tu\s*nhien|khtn/i.test(monHoc);
-    const isKHTN = isKHTNMon || examConfig?.subject === 'khtn' || examConfig?.isCauTruc4213 || examConfig?.isCauTrucKHTNVao10;
-    const isCauTrucKHTNVao10 = Boolean(
-      examConfig?.isCauTrucKHTNVao10 ||
-      (!config.hasTuLuan && isKHTN && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
-      (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTN && !config.hasTuLuan)
-    );
-    const isCauTruc4213 = isKHTN && !isCauTrucKHTNVao10 && (examConfig?.isCauTruc4213 !== false);
+    const isKHTNMon = resolvedStructure.isKHTNMon;
+    const isKHTN = isKHTNMon;
+    const isCauTrucKHTNVao10 = resolvedStructure.isCauTrucKHTNVao10;
+    const isCauTruc4213 = resolvedStructure.isCauTruc4213;
 
     // Tính lớp: KHTN Vào 10 → mặc định lớp 9; KHTN thường → lấy từ nút chọn lớp; môn khác → bóc từ tên môn (vd "Toán 6" → "6")
     const _isKHTNForGrade = isKHTNMon;
@@ -1280,7 +1270,7 @@ Giải thích: [Ngắn gọn]
       }
       prompt += `\n`;
       if (isCauTruc4213) {
-        prompt += buildKhungDe4213Text(matrix, config, examConfig, tuLuanConfig, localTuLuanGroups);
+        prompt += buildKhungDe4213Text(matrix, config, examConfig, tuLuanConfig, []);
       }
     }
 
@@ -1293,38 +1283,14 @@ Giải thích: [Ngắn gọn]
 
     prompt += `\n[THẦY/CÔ XÓA DÒNG CHỮ NÀY, BẤM NÚT ĐÍNH KÈM FILE TÀI LIỆU/SGK VÀ GỬI CHO AI ĐỂ NÓ SOẠN ĐỀ]`;
 
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(prompt);
-      } else {
-        throw new Error('Clipboard API not available');
-      }
+    const copied = await copyTextToClipboard(prompt);
+    if (copied) {
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 3000);
       alert("✅ ĐÃ COPY SIÊU LỆNH SINH ĐỀ THI!\n\n1. Hãy dán lệnh này vào ChatGPT hoặc Gemini.\n2. Bấm nút ghim kẹp giấy để đính kèm file Sách giáo khoa.\n3. Xóa dòng ngoặc vuông cuối cùng rồi bấm GỬI.\n4. Đợi AI nhả đề thi rồi copy dán vào ô bên dưới nhé!");
-    } catch (err) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = prompt;
-        textarea.style.position = 'fixed';
-        textarea.style.left = '-9999px';
-        textarea.style.top = '-9999px';
-        textarea.setAttribute('readonly', '');
-        document.body.appendChild(textarea);
-        textarea.select();
-        textarea.setSelectionRange(0, 99999);
-        const success = document.execCommand('copy');
-        document.body.removeChild(textarea);
-        if (success) {
-          setIsCopied(true);
-          setTimeout(() => setIsCopied(false), 3000);
-          alert("✅ ĐÃ COPY SIÊU LỆNH SINH ĐỀ THI!\n\n1. Hãy dán lệnh này vào ChatGPT hoặc Gemini.\n2. Bấm nút ghim kẹp giấy để đính kèm file Sách giáo khoa.\n3. Xóa dòng ngoặc vuông cuối cùng rồi bấm GỬI.\n4. Đợi AI nhả đề thi rồi copy dán vào ô bên dưới nhé!");
-          return;
-        }
-      } catch (e2) {
-        console.error('Fallback copy failed', e2);
-      }
-      alert("Lỗi khi copy. Trình duyệt của bạn có thể đang chặn quyền Clipboard. Vui lòng cấp quyền hoặc sao chép thủ công.");
+    } else {
+      setManualCopyPrompt(prompt);
+      alert("Trình duyệt đang chặn tự động copy vào Clipboard.\n\nHệ thống đã hiển thị sẵn khung lệnh ở bên dưới để thầy/cô bấm chọn tất cả và nhấn Ctrl+C (hoặc chạm giữ -> Sao chép)!");
     }
   };
 
@@ -1869,6 +1835,29 @@ Giải thích: [Ngắn gọn]
               {isCopied ? 'Đã Copy Lệnh' : 'Copy Lệnh Ma Trận'}
             </button>
           </div>
+
+          {manualCopyPrompt && (
+            <div className="mt-4 bg-white border-2 border-amber-300 rounded-xl p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-sm font-bold text-amber-800">
+                  📋 Sao chép thủ công câu lệnh (khi trình duyệt chặn quyền Clipboard):
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setManualCopyPrompt('')}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200"
+                >
+                  Đóng
+                </button>
+              </div>
+              <textarea
+                readOnly
+                value={manualCopyPrompt}
+                onFocus={(e) => e.target.select()}
+                className="w-full h-56 p-3 text-xs font-mono text-slate-800 bg-slate-50 border border-slate-300 rounded-lg outline-none focus:border-indigo-500"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-3">

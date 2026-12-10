@@ -59,15 +59,15 @@ export function computePhaseBreakdown(matrix = [], examConfig = {}, config = {},
     });
   });
 
+  let manualPts = 0;
   if (hasManualTLConfig && Array.isArray(tuLuanConfig?.questions)) {
     // Tổng câu TL thực tế theo cấu hình thủ công (ưu tiên gắn về Sau GK ở mode cuối kì)
-    const manualPts = tuLuanConfig.questions.reduce(
-      (sum, q) => sum + (q.subItems || []).reduce((s2, sub) => s2 + (Number(sub.diem) || 0), 0),
-      0
-    );
-    if (dau.tl.pts === 0 && sau.tl.pts === 0 && manualPts > 0) {
-      sau.tl.cau = tuLuanConfig.questions.length;
-    }
+    manualPts = Math.round(
+      tuLuanConfig.questions.reduce(
+        (sum, q) => sum + (q.subItems || []).reduce((s2, sub) => s2 + (Number(sub.diem) || 0), 0),
+        0
+      ) * 100
+    ) / 100;
   }
 
   [dau, sau].forEach((b) => {
@@ -81,6 +81,14 @@ export function computePhaseBreakdown(matrix = [], examConfig = {}, config = {},
     b.p3.pts = Math.round(b.p3.total * dP3 * 100) / 100;
 
     b.tl.pts = Math.round((b.tl.bietPts + b.tl.hieuPts + b.tl.vdPts + b.tl.vdcPts) * 100) / 100;
+  });
+
+  if (dau.tl.pts === 0 && sau.tl.pts === 0 && manualPts > 0) {
+    sau.tl.cau = tuLuanConfig.questions.length;
+    sau.tl.pts = manualPts;
+  }
+
+  [dau, sau].forEach((b) => {
     b.totalPts = Math.round((b.p1.pts + b.p2.pts + b.p3.pts + b.tl.pts) * 100) / 100;
   });
 
@@ -342,5 +350,107 @@ export function resolveExamStructureFlags(examHeader = {}, examConfig = {}, conf
     isCauTrucToan8_5050,
     isCauTrucToan3223,
   };
+}
+
+/**
+ * Tạo phần mở đầu siêu lệnh sinh đề chuẩn Hải Phòng KHTN 4-2-1-3 (dùng chung Giữa kì & Cuối kì).
+ */
+export function buildKhtn4213PromptHeader({
+  gradeName = '8',
+  matrix = [],
+  config = {},
+  examConfig = {},
+  hasManualTLConfig = false,
+  tuLuanConfig = null,
+}) {
+  const isCuoiKi2575 = config?.isCuoiKi === '25-75';
+  const hasPhaseSplit = Boolean(config?.isCuoiKi);
+  const { dau, sau } = computePhaseBreakdown(matrix, examConfig, config, hasManualTLConfig, tuLuanConfig);
+  const fmtPt = (n) => String(Math.round((n || 0) * 100) / 100).replace('.', ',');
+  const p1DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế theo ma trận: Trước GK ${dau.p1.total} câu [${fmtPt(dau.p1.pts)}đ: ${dau.p1.biet} Biết + ${dau.p1.hieu} Hiểu] | Sau GK ${sau.p1.total} câu [${fmtPt(sau.p1.pts)}đ: ${sau.p1.biet} Biết + ${sau.p1.hieu} Hiểu])` : '';
+  const p2DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${dau.p2.totalY} ý [${fmtPt(dau.p2.pts)}đ] | Sau GK ${sau.p2.totalY} ý [${fmtPt(sau.p2.pts)}đ])` : '';
+  const p3DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${dau.p3.total} câu [${fmtPt(dau.p3.pts)}đ: ${dau.p3.hieu} Hiểu + ${dau.p3.vanDung} VD] | Sau GK ${sau.p3.total} câu [${fmtPt(sau.p3.pts)}đ: ${sau.p3.hieu} Hiểu + ${sau.p3.vanDung} VD])` : '';
+  const p4DauNote = hasPhaseSplit ? `\n  (Phân bổ thực tế: Trước GK ${fmtPt(dau.tl.pts)}đ | Sau GK ${fmtPt(sau.tl.pts)}đ)` : '';
+  const phaseSummaryLine = hasPhaseSplit
+    ? `\n- TỈ LỆ PHÂN BỔ THEO GIAI ĐOẠN (${isCuoiKi2575 ? 'CHUẨN CUỐI KÌ 25% - 75%' : config.isCuoiKi}): Trước giữa kì = ${fmtPt(dau.totalPts)}đ | Sau giữa kì = ${fmtPt(sau.totalPts)}đ.`
+    : '';
+
+  return `Bạn là một chuyên gia ra đề thi môn Khoa học tự nhiên cấp THCS xuất sắc, am hiểu sâu sắc Chương trình GDPT 2018. Dựa vào TÀI LIỆU SÁCH GIÁO KHOA/BÀI GIẢNG tôi đính kèm, hãy biên soạn một ĐỀ KIỂM TRA ĐÁNH GIÁ NĂNG LỰC MÔN KHOA HỌC TỰ NHIÊN ${gradeName} (${isCuoiKi2575 ? 'ĐỀ KIỂM TRA CUỐI HỌC KÌ: 25% TRƯỚC GIỮA KÌ - 75% SAU GIỮA KÌ' : hasPhaseSplit ? `ĐỀ KIỂM TRA CUỐI HỌC KÌ (${config.isCuoiKi})` : 'ĐỀ KIỂM TRA ĐỊNH KÌ'} - CHUẨN CÔNG VĂN 4956/BGDĐT - CƠ CẤU 4 - 2 - 1 - 3 - THỜI GIAN LÀM BÀI: 60/90 PHÚT - TỔNG 10,0 ĐIỂM - 25 CÂU HỎI LỚN) BÁM SÁT MA TRẬN BẢN ĐẶC TẢ YÊU CẦU CẦN ĐẠT VÀ KHUNG ĐỀ KIỂM TRA.
+
+📊 CƠ CẤU ĐỀ THI CHUẨN KHTN THCS (CÔNG VĂN 4956 - 4-2-1-3 - 25 CÂU - 10,0 ĐIỂM):
+- TỈ LỆ MỨC ĐỘ NHẬN THỨC TOÀN ĐỀ: 40% Nhận biết (4,0 điểm) - 30% Thông hiểu (3,0 điểm) - 20% Vận dụng (2,0 điểm) - 10% Vận dụng cao (1,0 điểm).${phaseSummaryLine}
+- PHẦN I (4,0 điểm): 16 câu trắc nghiệm nhiều phương án lựa chọn (Câu 1 đến Câu 16). Mỗi câu 0,25 điểm. Gồm 12 câu mức độ Nhận biết (3,0 điểm) và 4 câu mức độ Thông hiểu (1,0 điểm).${p1DauNote}
+- PHẦN II (2,0 điểm): 2 câu trắc nghiệm Đúng/Sai (Câu 17, Câu 18). Mỗi câu gồm 4 ý a, b, c, d (mỗi ý 0,25 điểm = 1,0 điểm/câu, tổng 8 ý = 2,0 điểm). Cơ cấu bắt buộc mỗi câu: 2 ý Nhận biết (ý a, b), 1 ý Thông hiểu (ý c), 1 ý Vận dụng (ý d). Tuyệt đối không có Vận dụng cao ở phần này.${p2DauNote}
+- PHẦN III (1,0 điểm): 4 câu trắc nghiệm trả lời ngắn (Câu 19 đến Câu 22). Mỗi câu 0,25 điểm. Gồm 2 câu mức độ Thông hiểu (0,5 điểm) và 2 câu mức độ Vận dụng (0,5 điểm). Mỗi câu độc lập, đáp án là 1 con số cụ thể (tối đa 4 chữ số).${p3DauNote}
+- PHẦN IV (3,0 điểm): 3 câu Tự luận (Câu 23 đến Câu 25). Mỗi câu 1,0 điểm:
+  + Câu 23 (1,0 điểm): Mức độ Thông hiểu
+  + Câu 24 (1,0 điểm): Mức độ Vận dụng
+  + Câu 25 (1,0 điểm): Mức độ Vận dụng cao
+  Trình bày lời giải chi tiết, chuẩn mực từng bước kèm thang điểm chi tiết cho từng câu.${p4DauNote}
+
+📌 QUY CÁCH TRÌNH BÀY ĐẦU RA BẮT BUỘC (ĐỂ PHẦN MỀM TỰ ĐỘNG BÓC TÁCH CHÍNH XÁC 100%):
+- Phân chia rõ ràng 4 tiêu đề phần theo đúng thứ tự:
+  PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN
+  PHẦN II. TRẮC NGHIỆM ĐÚNG/SAI
+  PHẦN III. TRẮC NGHIỆM TRẢ LỜI NGẮN
+  PHẦN IV. TỰ LUẬN
+- Đánh số câu liên tục từ Câu 1 đến Câu 25. Mỗi câu ghi ngắn gọn nhãn đầu dòng dạng: \`Câu X (Mức độ: ... - Giai đoạn: ... - Mã năng lực: ...): Nội dung...\`, kèm ngay \`Đáp án đúng:\` và \`Giải thích:\` ngay dưới mỗi câu.\n`;
+}
+
+/**
+ * Sao chép chuỗi văn bản vào Clipboard an toàn trên mọi trình duyệt (hỗ trợ fallback DOM textarea).
+ */
+export async function copyTextToClipboard(text) {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) {
+    // Fallback xuống execCommand bên dưới khi Clipboard API bị chặn hoặc hết user gesture
+  }
+
+  if (typeof document === 'undefined') return false;
+
+  const prevFocused = document.activeElement;
+  let textarea = null;
+  try {
+    textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.top = '0';
+    textarea.style.left = '0';
+    textarea.style.width = '2em';
+    textarea.style.height = '2em';
+    textarea.style.padding = '0';
+    textarea.style.border = 'none';
+    textarea.style.outline = 'none';
+    textarea.style.boxShadow = 'none';
+    textarea.style.background = 'transparent';
+    textarea.style.opacity = '0.01';
+    textarea.style.fontSize = '16px';
+    document.body.appendChild(textarea);
+
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+
+    const success = document.execCommand('copy');
+    return Boolean(success);
+  } catch (err2) {
+    return false;
+  } finally {
+    if (textarea && textarea.parentNode) {
+      textarea.parentNode.removeChild(textarea);
+    }
+    if (prevFocused && typeof prevFocused.focus === 'function') {
+      try {
+        prevFocused.focus({ preventScroll: true });
+      } catch {
+        // Bỏ qua nếu không focus lại được phần tử trước đó
+      }
+    }
+  }
 }
 

@@ -6,7 +6,7 @@ import 'katex/dist/katex.min.css';
 import Latex from 'react-latex-next';
 import ClientGraph from '../ClientGraph';
 import { parseExamDraft, cleanYContent, mapTL4Draft } from '../../utils/examDraftParser';
-import { computePhaseBreakdown, assignQuestionsToSlots, resolveExamStructureFlags } from '../../utils/examPromptHelper';
+import { computePhaseBreakdown, assignQuestionsToSlots, resolveExamStructureFlags, copyTextToClipboard } from '../../utils/examPromptHelper';
 
 export { parseExamDraft };
 
@@ -503,6 +503,7 @@ export default function Step5_AIGenerator() {
   const resolvedStructure = resolveExamStructureFlags(examHeader, examConfig, config);
   const [examContent, setExamContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
+  const [manualCopyOpen, setManualCopyOpen] = useState(false);
   const [parseError, setParseError] = useState('');
   const [selectedDrafts, setSelectedDrafts] = useState([]);
 
@@ -588,20 +589,16 @@ export default function Step5_AIGenerator() {
     const monHoc = examHeader?.monHoc || '';
     const monHocName = monHoc || '........................';
     const isHoaMon = /hóa|hoá/i.test(monHoc);
-    const isToanMon = /toán|toan/i.test(monHoc);
+    const isToanMon = resolvedStructure.isToanMon;
     const isSinhMon = /sinh/i.test(monHoc);
-    const isCongNgheMon = /công\s*nghệ|cong\s*nghe/i.test(monHoc);
-    const isKHTNMon = /khoa\s*học\s*tự\s*nhiên|khoa\s*hoc\s*tu\s*nhien|khtn/i.test(monHoc);
-    const isKHTN = isKHTNMon || examConfig?.subject === 'khtn' || examConfig?.isCauTruc4213 || examConfig?.isCauTrucKHTNVao10;
-    const isCauTrucKHTNVao10 = Boolean(
-      examConfig?.isCauTrucKHTNVao10 ||
-      (!config.hasTuLuan && isKHTN && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
-      (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTN && !config.hasTuLuan)
-    );
-    const isCauTruc4213 = isKHTN && !isCauTrucKHTNVao10 && (examConfig?.isCauTruc4213 !== false);
-    const isCauTrucToan8_5050 = isToanMon && Boolean(examConfig?.isCauTrucToan8_5050);
-    const isCauTrucToan3223 = isToanMon && Boolean(examConfig?.isCauTrucToan3223);
-    const isCauTrucCongNghe8_7030 = isCongNgheMon && Boolean(examConfig?.isCauTrucCongNghe8_7030);
+    const isCongNgheMon = resolvedStructure.isCongNgheMon;
+    const isKHTNMon = resolvedStructure.isKHTNMon;
+    const isKHTN = isKHTNMon;
+    const isCauTrucKHTNVao10 = resolvedStructure.isCauTrucKHTNVao10;
+    const isCauTruc4213 = resolvedStructure.isCauTruc4213;
+    const isCauTrucToan8_5050 = resolvedStructure.isCauTrucToan8_5050;
+    const isCauTrucToan3223 = resolvedStructure.isCauTrucToan3223;
+    const isCauTrucCongNghe8_7030 = resolvedStructure.isCauTrucCongNghe8_7030;
 
     // Tính lớp: KHTN Vào 10 → mặc định lớp 9; KHTN thường → lấy từ nút chọn lớp; môn khác → bóc từ tên môn (vd "Toán 6" → "6")
     const _isKHTNForGrade = isKHTNMon;
@@ -1462,38 +1459,15 @@ Giải thích: [Ngắn gọn]
       alert("Bác chưa điền số lượng câu hỏi ở Bảng Ma Trận (Bước 3). Vui lòng điền số lượng trước khi sinh đề nhé!");
       return;
     }
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(generatedPrompt);
-      } else {
-        throw new Error('Clipboard API not available');
-      }
+    const copied = await copyTextToClipboard(generatedPrompt);
+    if (copied) {
+      setManualCopyOpen(false);
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 3000);
       alert("✅ ĐÃ COPY SIÊU LỆNH SINH ĐỀ THI!\n\n1. Hãy dán lệnh này vào ChatGPT hoặc Gemini.\n2. Bấm nút ghim kẹp giấy để đính kèm file Sách giáo khoa.\n3. Xóa dòng ngoặc vuông cuối cùng rồi bấm GỬI.\n4. Đợi AI nhả đề thi rồi copy dán vào ô bên dưới nhé!");
-    } catch (err) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = generatedPrompt;
-        textarea.style.position = 'fixed';
-        textarea.style.left = '-9999px';
-        textarea.style.top = '-9999px';
-        textarea.setAttribute('readonly', '');
-        document.body.appendChild(textarea);
-        textarea.select();
-        textarea.setSelectionRange(0, 99999);
-        const success = document.execCommand('copy');
-        document.body.removeChild(textarea);
-        if (success) {
-          setIsCopied(true);
-          setTimeout(() => setIsCopied(false), 3000);
-          alert("✅ ĐÃ COPY SIÊU LỆNH SINH ĐỀ THI!\n\n1. Hãy dán lệnh này vào ChatGPT hoặc Gemini.\n2. Bấm nút ghim kẹp giấy để đính kèm file Sách giáo khoa.\n3. Xóa dòng ngoặc vuông cuối cùng rồi bấm GỬI.\n4. Đợi AI nhả đề thi rồi copy dán vào ô bên dưới nhé!");
-          return;
-        }
-      } catch (e2) {
-        console.error('Fallback copy failed', e2);
-      }
-      alert("Lỗi khi copy. Trình duyệt của bạn có thể đang chặn quyền Clipboard. Vui lòng cấp quyền hoặc sao chép thủ công.");
+    } else {
+      setManualCopyOpen(true);
+      alert("Trình duyệt đang chặn quyền tự động copy vào Clipboard.\n\nHệ thống đã mở sẵn khung câu lệnh bên dưới để thầy/cô bôi đen và nhấn Ctrl+C (hoặc chạm giữ -> Sao chép)!");
     }
   };
 
@@ -1602,21 +1576,10 @@ Giải thích: [Ngắn gọn]
       slots.push({ key, label: `Phần I - Câu ${displayNum} (Trắc nghiệm)${dvktSuffix}${daDien ? ' ✅' : ''}`, loai: 1, daDien, displayNum, inds: meta.inds, giaiDoan: meta.giaiDoan });
     }
 
-    const monHocQuick = examHeader?.monHoc || '';
-    const isCongNgheMonQuick = /công\s*nghệ|cong\s*nghe/i.test(monHocQuick);
-    const isToanMonQuick = /toán|toan/i.test(monHocQuick);
-    const isKHTNMonQuick = /khoa\s*học\s*tự\s*nhiên|khoa\s*hoc\s*tu\s*nhien|khtn/i.test(monHocQuick);
-    const isKHTNQuick = isKHTNMonQuick || examConfig?.subject === 'khtn' || examConfig?.isCauTruc4213 || examConfig?.isCauTrucKHTNVao10;
-    const isCauTrucKHTNVao10Quick = Boolean(
-      examConfig?.isCauTrucKHTNVao10 ||
-      (!config.hasTuLuan && isKHTNQuick && (examConfig?.tongDiemP1 === 5.5 || examConfig?.tongDiemP2 === 3.0)) ||
-      (examHeader?.kyThi && /vào\s*10|tuyển\s*sinh/i.test(examHeader.kyThi) && isKHTNQuick && !config.hasTuLuan)
-    );
-    const isCauTruc4213 = isKHTNQuick && !isCauTrucKHTNVao10Quick && (examConfig?.isCauTruc4213 !== false);
-
-    const isCauTrucToan3223 = isToanMonQuick && Boolean(examConfig?.isCauTrucToan3223);
-    const isCauTrucToan8_5050 = isToanMonQuick && Boolean(examConfig?.isCauTrucToan8_5050);
-    const isCauTrucCongNghe8_7030 = isCongNgheMonQuick && Boolean(examConfig?.isCauTrucCongNghe8_7030);
+    const isCauTruc4213 = resolvedStructure.isCauTruc4213;
+    const isCauTrucToan3223 = resolvedStructure.isCauTrucToan3223;
+    const isCauTrucToan8_5050 = resolvedStructure.isCauTrucToan8_5050;
+    const isCauTrucCongNghe8_7030 = resolvedStructure.isCauTrucCongNghe8_7030;
 
     // --- PHẦN II ---
     const soCauTF = Math.ceil(getTotalY('dungSai') / 4);
@@ -2026,8 +1989,14 @@ Giải thích: [Ngắn gọn]
               {isCopied ? 'Đã Copy Lệnh' : 'Copy Lệnh Ma Trận'}
             </button>
 
-            <details className="w-full mt-4 group">
-              <summary className="text-sm font-semibold text-blue-700 cursor-pointer text-center hover:text-blue-800 list-none flex items-center justify-center gap-2">
+            <details className="w-full mt-4 group" open={manualCopyOpen || undefined}>
+              <summary
+                onClick={(e) => {
+                  e.preventDefault();
+                  setManualCopyOpen(v => !v);
+                }}
+                className="text-sm font-semibold text-blue-700 cursor-pointer text-center hover:text-blue-800 list-none flex items-center justify-center gap-2"
+              >
                 <span className="group-open:hidden">▶</span>
                 <span className="hidden group-open:inline">▼</span>
                 Xem chi tiết siêu lệnh (Prompt) sẽ gửi cho AI

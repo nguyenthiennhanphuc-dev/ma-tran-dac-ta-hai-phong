@@ -7,7 +7,7 @@ import { khtnCompetencyGroupsByLop, khtnCompetencyGroups } from './data/khtnIndi
 import { formatGroupedLabels } from '../utils/labelUtils';
 import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, updateYccdForLevel } from '../utils/specTableHelper';
 import { suggestKhtnCode, formatYccdWithCode, KHTN_COMPETENCY_GROUPS, KHTN_CODE_MAP, getRowKhtnCode, LEVEL_ALLOWED_KHTN_CODES } from '../data/khtnCompetencyData';
-import { resolveExamStructureFlags } from '../utils/examPromptHelper';
+import { resolveExamStructureFlags, copyTextToClipboard } from '../utils/examPromptHelper';
 
 export default function Step3_Specification() {
   const {
@@ -581,11 +581,11 @@ export default function Step3_Specification() {
       prompt += `   - Vận dụng cao: [Ghi đúng 1 câu ngắn gọn...]`;
     }
 
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const copied = await copyTextToClipboard(prompt);
+    if (copied) {
       alert("✅ ĐÃ COPY LỆNH TẠO YÊU CẦU CẦN ĐẠT THÀNH CÔNG!\n\nBƯỚC TIẾP THEO:\n1. Mở trang ChatGPT hoặc Gemini.\n2. Dán (Ctrl+V) lệnh vừa copy vào ô chat.\n3. Bấm nút ĐÍNH KÈM (Hình ghim kẹp giấy) và tải file Sách giáo khoa (PDF/Word) lên.\n4. Gửi cho AI, sau đó copy kết quả dán ngược lại vào phần mềm nhé!");
-    } catch (err) {
-      alert("Lỗi khi copy. Trình duyệt của bạn có thể không hỗ trợ tính năng này.");
+    } else {
+      alert("Lỗi khi copy. Trình duyệt của bạn có thể đang chặn quyền Clipboard.");
     }
   };
 

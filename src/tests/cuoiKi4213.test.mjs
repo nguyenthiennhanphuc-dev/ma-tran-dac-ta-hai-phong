@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   parseExamDraft,
   parseYccdBlocksForTopic,
@@ -9,8 +10,10 @@ import {
 import {
   computePhaseBreakdown,
   buildKhungDe4213Text,
+  buildKhtn4213PromptHeader,
   assignQuestionsToSlots,
   resolveExamStructureFlags,
+  copyTextToClipboard,
 } from '../utils/examPromptHelper.js';
 
 let passed = 0;
@@ -239,5 +242,61 @@ check(
   validToan8.isCauTrucToan8_5050 === true && validToan8.isCauTruc4213 === false && validToan8.isCauTrucCongNghe8_7030 === false,
   'Môn Toán 8 bật chuẩn isCauTrucToan8_5050, loại trừ các cờ môn khác'
 );
+
+console.log('\n=== TEST 6: Sinh & Copy câu lệnh Hải Phòng 4-2-1-3 (Giữa kì & Cuối kì) ===');
+const giuaKiHeaderPrompt = buildKhtn4213PromptHeader({
+  gradeName: '8',
+  matrix: matrix4213_2575,
+  config: { hasTuLuan: true, hasTraLoiNgan: true, isCuoiKi: false },
+  examConfig: ec4213,
+});
+const giuaKiKhung = buildKhungDe4213Text(matrix4213_2575, { hasTuLuan: true, hasTraLoiNgan: true, isCuoiKi: false }, ec4213, null, []);
+check(giuaKiHeaderPrompt.includes('ĐỀ KIỂM TRA ĐỊNH KÌ'), 'Giữa kì 4-2-1-3 hiển thị tiêu đề ĐỀ KIỂM TRA ĐỊNH KÌ');
+check(!giuaKiHeaderPrompt.includes('TỈ LỆ PHÂN BỔ THEO GIAI ĐOẠN'), 'Giữa kì 4-2-1-3 không chèn phân bổ Trước/Sau GK');
+check(giuaKiKhung.includes('Câu 1:') && giuaKiKhung.includes('Câu 17:') && giuaKiKhung.includes('Câu 19:') && giuaKiKhung.includes('Câu 25:'), 'Khung đề Giữa kì 4-2-1-3 đủ Câu 1..25');
+
+const cuoiKiHeaderPrompt = buildKhtn4213PromptHeader({
+  gradeName: '8',
+  matrix: matrix4213_2575,
+  config: { hasTuLuan: true, hasTraLoiNgan: true, isCuoiKi: '25-75' },
+  examConfig: ec4213,
+});
+const cuoiKiKhung = buildKhungDe4213Text(matrix4213_2575, { hasTuLuan: true, hasTraLoiNgan: true, isCuoiKi: '25-75' }, ec4213, null, []);
+check(
+  cuoiKiHeaderPrompt.includes('Trước giữa kì = 2,5đ | Sau giữa kì = 7,5đ'),
+  'Cuối kì 25-75 tính chuẩn tổng điểm Trước GK = 2,5đ | Sau GK = 7,5đ'
+);
+check(
+  cuoiKiHeaderPrompt.includes('Trước GK 0đ | Sau GK 3đ'),
+  'Cuối kì 25-75 hiển thị đúng điểm Tự luận Trước GK 0đ | Sau GK 3đ'
+);
+check(cuoiKiKhung.includes('[Trước GK]') && cuoiKiKhung.includes('[Sau GK]'), 'Khung đề Cuối kì 25-75 gắn đúng nhãn [Trước GK]/[Sau GK]');
+
+const manualOnlyMatrix = [
+  {
+    tenChuDe: 'Chủ đề 1',
+    donViKienThuc: [
+      { noiDung: 'Bài 1', isNuaDauKi: true, nhieuLuaChon: { biet: 10, hieu: 0, vanDung: 0 } },
+      { noiDung: 'Bài 2', isNuaDauKi: false, nhieuLuaChon: { biet: 2, hieu: 4, vanDung: 0 }, dungSai: { biet: 4, hieu: 2, vanDung: 2 }, traLoiNgan: { hieu: 2, vanDung: 2 } },
+    ],
+  },
+];
+const manualTlCfg = {
+  enabled: true,
+  questions: [
+    { subItems: [{ level: 'hieu', diem: 1 }] },
+    { subItems: [{ level: 'vanDung', diem: 1 }] },
+    { subItems: [{ level: 'vanDungCao', diem: 1 }] },
+  ],
+};
+const manualBreakdown = computePhaseBreakdown(manualOnlyMatrix, ec4213, { hasTuLuan: true, hasTraLoiNgan: true, isCuoiKi: '25-75' }, true, manualTlCfg);
+check(manualBreakdown.sau.tl.pts === 3 && manualBreakdown.sau.totalPts === 7.5, 'computePhaseBreakdown cộng đủ 3đ TL thủ công vào Sau GK');
+
+const step5Source = fs.readFileSync(new URL('../components/Step5_AIGenerator.jsx', import.meta.url), 'utf8');
+check(!step5Source.includes('localTuLuanGroups'), 'Step5_AIGenerator.jsx không còn tham chiếu biến chưa khai báo localTuLuanGroups');
+check(step5Source.includes('copyTextToClipboard'), 'Step5_AIGenerator.jsx dùng copyTextToClipboard an toàn');
+
+const copyEmpty = await copyTextToClipboard('');
+check(copyEmpty === false, 'copyTextToClipboard trả về false khi chuỗi rỗng');
 
 console.log(`\n🎉 TẤT CẢ ${passed} KIỂM THỬ ĐỀU PASS 100%!\n`);
