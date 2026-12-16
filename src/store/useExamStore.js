@@ -9,7 +9,7 @@ import { geographyIndicators } from '../components/data/geographyIndicators';
 import { khtnAllIndicators } from '../components/data/khtnIndicators';
 import { suggestKhtnCode, getRowKhtnCode, detectPhanMon } from '../data/khtnCompetencyData';
 import { generateKhtnVao10Matrix, KHTN_VAO10_CONFIG, KHTN_VAO10_SAMPLE_TOPICS } from '../data/khtnVao10Data';
-import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
+import { parseYccdBlocksForTopic, enrichKhtnYccdLines } from '../utils/examDraftParser';
 import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 import {
   isTheoryOrRecognitionOnlyLesson,
@@ -567,6 +567,7 @@ export const useExamStore = create(
             ...state.config,
             hasTuLuan: false,
             hasTraLoiNgan: true,
+            isCuoiKi: false,
           },
           khtnConfig: {
             ...state.khtnConfig,
@@ -613,6 +614,7 @@ export const useExamStore = create(
           ...state.config,
           hasTuLuan: false,
           hasTraLoiNgan: true,
+          isCuoiKi: false,
         },
         khtnConfig: {
           ...state.khtnConfig,
@@ -651,6 +653,12 @@ export const useExamStore = create(
           ...state.config,
           hasTuLuan: true,
           hasTraLoiNgan: true,
+        },
+        examHeader: {
+          ...state.examHeader,
+          kyThi: state.examHeader?.kyThi && /tuyển sinh|vào 10/i.test(state.examHeader.kyThi)
+            ? 'ĐỀ KIỂM TRA ĐỊNH KÌ'
+            : state.examHeader?.kyThi,
         },
         examConfig: {
           ...state.examConfig,
@@ -1249,46 +1257,35 @@ export const useExamStore = create(
         })
       })),
 
-      importYccdFromAIText: (topicId, rawText) => set((state) => {
-        const newMatrix = [...state.matrix];
-        const topicIndex = newMatrix.findIndex(t => t.id === topicId);
-        if (topicIndex === -1) return state;
+      importYccdFromAIText: (topicId, rawText) => {
+        let updatedCount = 0;
+        set((state) => {
+          const topicIndex = state.matrix.findIndex(t => t.id === topicId);
+          if (topicIndex === -1) return state;
 
-        // Đổ dữ liệu YCCĐ vào đúng ĐVKT tương ứng (ưu tiên khớp tên bài, fallback theo số thứ tự)
-        const dvList = newMatrix[topicIndex].donViKienThuc || [];
-        const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
-        const isKHTN = isKHTNSubject(state.examHeader?.monHoc);
-        dvList.forEach((dv, index) => {
-          const parsedLines = yccdMap.get(index);
-          if (parsedLines && parsedLines.length > 0) {
-            let blockLines = parsedLines;
-            if (isKHTN) {
-              blockLines = blockLines.map(l => {
-                if (/\[(NT[1-7]|TH[1-6]|VD[12])\]/i.test(l)) return l;
-                if (/^[-*•]?\s*nhận\s+biết\s*[:\.]?/i.test(l)) {
-                  const code = getRowKhtnCode(dv, 'biet', l);
-                  return l.replace(/^([-*•]?\s*nhận\s+biết)\s*[:\.]?\s*/i, `$1 [${code}]: `);
-                }
-                if (/^[-*•]?\s*thông\s+hiểu\s*[:\.]?/i.test(l)) {
-                  const code = getRowKhtnCode(dv, 'hieu', l);
-                  return l.replace(/^([-*•]?\s*thông\s+hiểu)\s*[:\.]?\s*/i, `$1 [${code}]: `);
-                }
-                if (/^[-*•]?\s*vận\s+dụng\s+cao\s*[:\.]?/i.test(l)) {
-                  return l.replace(/^([-*•]?\s*vận\s+dụng\s+cao)\s*[:\.]?\s*/i, `$1 [VD2]: `);
-                }
-                if (/^[-*•]?\s*vận\s+dụng\s*[:\.]?/i.test(l)) {
-                  const code = getRowKhtnCode(dv, 'vanDung', l);
-                  return l.replace(/^([-*•]?\s*vận\s+dụng)\s*[:\.]?\s*/i, `$1 [${code}]: `);
-                }
-                return l;
-              });
-            }
-            dv.yeuCauCanDat = blockLines.join('\n');
-          }
+          const topic = state.matrix[topicIndex];
+          const dvList = topic.donViKienThuc || [];
+          const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
+          if (yccdMap.size === 0) return state;
+
+          const isKHTN = isKHTNSubject(state.examHeader?.monHoc) || Boolean(state.examConfig?.isCauTruc4213);
+          const newDvList = dvList.map((dv, index) => {
+            const parsedLines = yccdMap.get(index);
+            if (!parsedLines || parsedLines.length === 0) return dv;
+            const blockLines = isKHTN
+              ? enrichKhtnYccdLines(parsedLines, dv, getRowKhtnCode)
+              : parsedLines;
+            updatedCount++;
+            return { ...dv, yeuCauCanDat: blockLines.join('\n') };
+          });
+
+          const newMatrix = state.matrix.map((t, idx) =>
+            idx === topicIndex ? { ...t, donViKienThuc: newDvList } : t
+          );
+          return { matrix: newMatrix };
         });
-
-        return { matrix: newMatrix };
-      }),
+        return updatedCount;
+      },
 
       // ─Éß║áI PHß║¬U: Cß║¡p nhß║¡t sß╗æ c├óu hß╗Åi ß╗ƒ Cß║ñP ─ÉVKT
       updateDvQuestionCount: (topicId, dvId, type, level, value) => set((state) => ({

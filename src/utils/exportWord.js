@@ -1,7 +1,7 @@
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, VerticalAlign, PageOrientation, HeadingLevel, TableLayoutType, BorderStyle, ImageRun, TabStopType, TabStopPosition, UnderlineType } from 'docx';
 import { saveAs } from 'file-saver';
 import { useExamStore, getTuLuanCauCount, getTopicTuLuanDiem } from '../store/useExamStore';
-import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel } from './specTableHelper';
+import { getActiveLevelsForDv, formatLevelDisplayName, getDisplayYccdMap } from './specTableHelper';
 import { suggestKhtnCode, normalizeKhtnCode, getRowKhtnCode, isKhtnCodeAllowedForLevel } from '../data/khtnCompetencyData';
 import { parseMixedTextToRuns } from './latexToDocxMath';
 import { resolveExamStructureFlags } from './examPromptHelper';
@@ -242,6 +242,9 @@ export const exportToWord = async (options = {}) => {
   const resolvedFlags = resolveExamStructureFlags(examHeader, rawExamConfig, config);
   const examConfig = {
     ...(rawExamConfig || {}),
+    diemMoiCauP1: Number(rawExamConfig?.diemMoiCauP1) || 0.25,
+    diemMoiYP2: Number(rawExamConfig?.diemMoiYP2) || 0.25,
+    diemMoiYP3: Number(rawExamConfig?.diemMoiYP3) || 0.25,
     isCauTruc4213: resolvedFlags.isCauTruc4213,
     isCauTrucKHTNVao10: resolvedFlags.isCauTrucKHTNVao10,
     isCauTrucCongNghe8_7030: resolvedFlags.isCauTrucCongNghe8_7030,
@@ -261,7 +264,7 @@ export const exportToWord = async (options = {}) => {
   const isCauTrucToan8_5050 = resolvedFlags.isCauTrucToan8_5050;
   const isCauTrucToan3223 = resolvedFlags.isCauTrucToan3223;
   const isCauTrucCongNghe8_7030 = resolvedFlags.isCauTrucCongNghe8_7030;
-  const hasSeparateVdc = isKHTNMon || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030;
+  const hasSeparateVdc = (isKHTNMon && !isCauTrucKHTNVao10) || isCauTrucToan8_5050 || isCauTrucCongNghe8_7030;
   const isNonKhtnSeparateVdc = isCauTrucToan8_5050 || isCauTrucCongNghe8_7030;
   const hasTL = Boolean(config.hasTuLuan);
 
@@ -1538,7 +1541,7 @@ export const exportToWord = async (options = {}) => {
     dvList.forEach((dv, dvIdx) => {
       const activeLevels = getActiveLevelsForDv(dv, hasSeparateVdc, config.hasTraLoiNgan, config.hasTuLuan);
       const dvTotalRows = activeLevels.length;
-      const parsedYccd = parseYccdByLevel(dv.yeuCauCanDat || '');
+      const { parsed: parsedYccd } = getDisplayYccdMap(dv.yeuCauCanDat || '', activeLevels);
 
       activeLevels.forEach((lvl, lvlIdx) => {
         const isFirstDvRow = lvlIdx === 0;
@@ -2062,7 +2065,7 @@ export const exportToWord = async (options = {}) => {
         const diemP2 = (sumCount('dungSai','biet') + sumCount('dungSai','hieu') + sumCount('dungSai','vanDung') + sumCount('dungSai','vanDungCao'))/4 * (4*examConfig.diemMoiYP2);
         const diemP2Str = String(diemP2).replace('.', ',');
         d2Title = `II. Trắc nghiệm đúng sai (${diemP2Str} điểm).`;
-        d2Desc = ` Thí sinh trả lời từ câu 1 đến câu ${soCauTF}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`;
+        d2Desc = ` Thí sinh trả lời từ câu ${startQ} đến câu ${endQ}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`;
       } else if (isMinistry) {
         d2Title = "PHẦN II. Câu trắc nghiệm đúng sai.";
         d2Desc = ` Thí sinh trả lời từ câu ${startQ} đến câu ${endQ}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`;

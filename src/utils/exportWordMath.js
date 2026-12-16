@@ -1,7 +1,7 @@
 import { saveAs } from 'file-saver';
 import katex from 'katex';
 import { useExamStore, getTuLuanCauCount, getTopicTuLuanDiem } from '../store/useExamStore';
-import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel } from './specTableHelper';
+import { getActiveLevelsForDv, formatLevelDisplayName, getDisplayYccdMap } from './specTableHelper';
 import { autoEncloseMath } from './latexToDocxMath';
 import { resolveExamStructureFlags } from './examPromptHelper';
 
@@ -9,6 +9,9 @@ const normalizeMathExportConfig = (examHeader, examConfig, config) => {
     const resolved = resolveExamStructureFlags(examHeader, examConfig, config);
     return {
         ...(examConfig || {}),
+        diemMoiCauP1: Number(examConfig?.diemMoiCauP1) || 0.25,
+        diemMoiYP2: Number(examConfig?.diemMoiYP2) || 0.25,
+        diemMoiYP3: Number(examConfig?.diemMoiYP3) || 0.25,
         isCauTruc4213: resolved.isCauTruc4213,
         isCauTrucKHTNVao10: resolved.isCauTrucKHTNVao10,
         isCauTrucCongNghe8_7030: resolved.isCauTrucCongNghe8_7030,
@@ -754,7 +757,8 @@ const buildMatrixTable = (matrix, config, rawExamConfig, examHeader) => {
         isToanMon, getMathIndicatorForLevel, getIndicatorForLevel, getBiologyIndicatorForLevel, isSinhMon } = h;
     const isToan8_5050 = Boolean(examConfig.isCauTrucToan8_5050);
     const isCongNghe8_7030 = Boolean(examConfig.isCauTrucCongNghe8_7030);
-    const hasSeparateVdc = isToan8_5050 || isCongNghe8_7030;
+    const isKhtnSeparateVdc = Boolean(!examConfig.isCauTrucKHTNVao10 && (examConfig.isCauTruc4213 || /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examHeader?.monHoc || '')));
+    const hasSeparateVdc = isKhtnSeparateVdc || isToan8_5050 || isCongNghe8_7030;
 
     const cell = (content, opts = {}) => {
         const { bold = false, align = 'center', rowspan = 1, colspan = 1, bg = '', width = '', valign = 'top' } = opts;
@@ -1049,7 +1053,8 @@ const buildSpecTable = (matrix, config, rawExamConfig, examHeader) => {
     const { sumCount, getColumnTotalPoints, getLevelTotalPoints, getLevelTotalQuestions, pct, fmtNLC, fmtY, getIndicatorsForCell, isToanMon, getMathIndicatorForLevel, getIndicatorForLevel, getBiologyIndicatorForLevel, isSinhMon } = h;
     const isToan8_5050 = Boolean(examConfig.isCauTrucToan8_5050);
     const isCongNghe8_7030 = Boolean(examConfig.isCauTrucCongNghe8_7030);
-    const hasSeparateVdc = isToan8_5050 || isCongNghe8_7030;
+    const isKhtnSeparateVdc = Boolean(!examConfig.isCauTrucKHTNVao10 && (examConfig.isCauTruc4213 || /khoa.*h[oọ]c.*t[uự].*nhi[eê]n|khtn/i.test(examHeader?.monHoc || '')));
+    const hasSeparateVdc = isKhtnSeparateVdc || isToan8_5050 || isCongNghe8_7030;
 
     // === TÍNH MAP CÂU SỐ TRONG KHUNG ĐỀ CHO TỪNG Ô ===
     const qMap = {};
@@ -1393,7 +1398,7 @@ const buildSpecTable = (matrix, config, rawExamConfig, examHeader) => {
         dvList.forEach((dv, dvIdx) => {
             const activeLevels = getActiveLevelsForDv(dv, hasSeparateVdc, config.hasTraLoiNgan, config.hasTuLuan);
             const dvTotalRows = activeLevels.length;
-            const parsedYccd = parseYccdByLevel(dv.yeuCauCanDat || '');
+            const { parsed: parsedYccd } = getDisplayYccdMap(dv.yeuCauCanDat || '', activeLevels);
 
             activeLevels.forEach((lvl, lvlIdx) => {
                 const isFirstDvRow = lvlIdx === 0;
@@ -1460,7 +1465,7 @@ const buildSpecTable = (matrix, config, rawExamConfig, examHeader) => {
       ${cell(sumCount('nhieuLuaChon', 'biet'))}${cell(sumCount('nhieuLuaChon', 'hieu'))}${cell(sumCount('nhieuLuaChon', 'vanDung'))}
       ${cell(sumCount('dungSai', 'biet'))}${cell(sumCount('dungSai', 'hieu'))}${cell(sumCount('dungSai', 'vanDung'))}
       ${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'biet') : 0)}${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'hieu') : 0)}${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'vanDung') : 0)}
-      ${config.hasTuLuan ? (isToan8_5050
+      ${config.hasTuLuan ? (hasSeparateVdc
         ? cell(sumCount('tuLuan', 'biet')) + cell(sumCount('tuLuan', 'hieu')) + cell(sumCount('tuLuan', 'vanDung')) + cell(sumCount('tuLuan', 'vanDungCao'))
         : cell(sumCount('tuLuan', 'biet')) + cell(sumCount('tuLuan', 'hieu')) + cell(sumCount('tuLuan', 'vanDung'))
       ) : ''}
@@ -1470,7 +1475,7 @@ const buildSpecTable = (matrix, config, rawExamConfig, examHeader) => {
       ${cell(sumCount('nhieuLuaChon', 'biet'))}${cell(sumCount('nhieuLuaChon', 'hieu'))}${cell(sumCount('nhieuLuaChon', 'vanDung'))}
       ${cell(fmtDsCauHtml(sumCount('dungSai', 'biet')))}${cell(fmtDsCauHtml(sumCount('dungSai', 'hieu')))}${cell(fmtDsCauHtml(sumCount('dungSai', 'vanDung')))}
       ${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'biet') : 0)}${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'hieu') : 0)}${cell(config.hasTraLoiNgan ? sumCount('traLoiNgan', 'vanDung') : 0)}
-      ${config.hasTuLuan ? (isToan8_5050
+      ${config.hasTuLuan ? (hasSeparateVdc
         ? cell(getFormatTLCau(matrix, 'biet')) + cell(getFormatTLCau(matrix, 'hieu')) + cell(getFormatTLCau(matrix, 'vanDung')) + cell(getFormatTLCau(matrix, 'vanDungCao'))
         : cell(getFormatTLCau(matrix, 'biet')) + cell(getFormatTLCau(matrix, 'hieu')) + cell(getFormatTLCau(matrix, 'vanDung'))
       ) : ''}
@@ -1501,7 +1506,9 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
     formatTextWithMath = latexMode ? _formatTextLatex : _formatTextMathML;
 
     const { matrix, config, examConfig: rawExamConfig, examHeader, examSlots, generatedExam } = useExamStore.getState();
+    const resolvedFlags = resolveExamStructureFlags(examHeader, rawExamConfig, config);
     const examConfig = normalizeMathExportConfig(examHeader, rawExamConfig, config);
+    const isKHTNMon = Boolean(resolvedFlags.isKHTNMon && !examConfig.isCauTrucKHTNVao10);
 
     const hasTuLuan = config.hasTuLuan !== false;
     const hasTraLoiNgan = (config.hasTraLoiNgan !== false) || Boolean(examConfig.isCauTruc4213);
@@ -2003,6 +2010,12 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
 
         let diemP1Str = String(p1_pt).replace('.', ',');
         let diemTN = 0;
+        const computeDiemTL4213 = () => {
+            const matrixTL = Math.round(matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0) + (Number(dv.tuLuan?.diemVanDungCao) || 0), 0), 0) * 100) / 100;
+            const tlCfg = useExamStore.getState()?.tuLuanConfig;
+            const manualTL = tlCfg?.enabled && Array.isArray(tlCfg.questions) ? Math.round(tlCfg.questions.reduce((s, q) => s + (q.subItems || []).reduce((a, sub) => a + (Number(sub.diem) || 0), 0), 0) * 100) / 100 : 0;
+            return matrixTL > 0 ? matrixTL : (manualTL > 0 ? manualTL : Math.max(0, Math.round((10 - diemTN) * 100) / 100));
+        };
         if (examConfig.isCauTruc4213 && !examConfig.isCauTrucKHTNVao10) {
             const diemP1 = sumCount('nhieuLuaChon','biet')*examConfig.diemMoiCauP1 + sumCount('nhieuLuaChon','hieu')*examConfig.diemMoiCauP1 + sumCount('nhieuLuaChon','vanDung')*examConfig.diemMoiCauP1;
             const diemP2 = (sumCount('dungSai','biet') + sumCount('dungSai','hieu') + sumCount('dungSai','vanDung') + sumCount('dungSai','vanDungCao'))/4 * (4*examConfig.diemMoiYP2);
@@ -2074,16 +2087,6 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 const metaStyle = is4213 ? 'font-size:11pt;font-style:italic;color:red;' : 'font-size:11pt;font-style:italic;';
                 html += `<p style="${metaStyle}">* Kiến thức: ${meta.kienThuc || ''}</p>`;
                 html += `<p style="${metaStyle}margin-bottom:0pt;">* NLTD/chỉ báo: ${formatChiBaoText(meta?.level, meta?.chiBao)}</p>`;
-
-  const getShortLevel = (lvl) => {
-    if (lvl === 'biet') return 'NB';
-    if (lvl === 'hieu') return 'TH';
-    if (lvl === 'vanDung') return 'VD';
-    if (lvl === 'vanDungCao') return 'VDC';
-    return '';
-};
-
-                    
             }
         }
     } else {
@@ -2149,16 +2152,6 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                     const metaStyle = is4213 ? 'font-size:11pt;font-style:italic;color:red;' : 'font-size:11pt;font-style:italic;';
                     html += `<p style="${metaStyle}">* Kiến thức: ${meta.kienThuc || ''}</p>`;
                     html += `<p style="${metaStyle}margin-bottom:0pt;">* NLTD/chỉ báo: ${formatChiBaoText(meta?.level, meta?.chiBao)}</p>`;
-
-  const getShortLevel = (lvl) => {
-    if (lvl === 'biet') return 'NB';
-    if (lvl === 'hieu') return 'TH';
-    if (lvl === 'vanDung') return 'VD';
-    if (lvl === 'vanDungCao') return 'VDC';
-    return '';
-};
-
-                    
                 }
             }
         }
@@ -2377,7 +2370,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 }
                 const meta = qMeta[`phan2_cau${i + 1}`];
                 if (meta && (config.showExamRedMetadata !== false)) {
-                    const is4213 = examConfig.isCauTruc4213;
+                    const is4213 = examConfig.isCauTruc4213 || examConfig.isCauTrucKHTNVao10;
                     const metaStyle = is4213 ? 'font-size:11pt;font-style:italic;color:red;' : 'font-size:11pt;font-style:italic;';
                     html += `<p style="${metaStyle}">* Kiến thức: ${meta.kienThuc || ''}</p>`;
                     if (is4213 && meta.chiBao) {
@@ -2456,16 +2449,6 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 const metaStyle = is4213 ? 'font-size:11pt;font-style:italic;color:red;' : 'font-size:11pt;font-style:italic;';
                 html += `<p style="${metaStyle}">* Kiến thức: ${meta.kienThuc || ''}</p>`;
                 html += `<p style="${metaStyle}margin-bottom:0pt;">* NLTD/chỉ báo: ${formatChiBaoText(meta?.level, meta?.chiBao)}</p>`;
-
-  const getShortLevel = (lvl) => {
-    if (lvl === 'biet') return 'NB';
-    if (lvl === 'hieu') return 'TH';
-    if (lvl === 'vanDung') return 'VD';
-    if (lvl === 'vanDungCao') return 'VDC';
-    return '';
-};
-
-                    
             }
         }
     } else if (!examConfig.isCauTrucCongNghe8_7030 && hasTraLoiNgan) {
@@ -2560,7 +2543,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
               html += `<p class="bold" style="font-size:14pt;">PHẦN IV. TỰ LUẬN (3,0 ĐIỂM)</p>`;
               html += `<p style="font-size:14pt;font-style:italic;">Thí sinh trình bày lời giải chi tiết ${cauRangeText}.</p>`;
             } else if (examConfig.isCauTruc4213) {
-              const diemTL = Math.round(matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0) + (Number(dv.tuLuan?.diemVanDungCao) || 0), 0), 0) * 100) / 100;
+              const diemTL = computeDiemTL4213();
               html += `<p class="bold" style="font-size:14pt;text-transform:uppercase;">PHẦN B. TỰ LUẬN (${String(diemTL).replace('.',',')} ĐIỂM)</p>`;
             } else if (isMinistry) {
               const sectionTitle = hasTraLoiNgan ? "PHẦN IV. Câu hỏi tự luận" : "PHẦN III. Câu hỏi tự luận";
@@ -2630,15 +2613,6 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 if (!examConfig.isCauTruc4213 && firstMeta) {
                     html += `<p style="font-size:11pt;font-style:italic;">* Kiến thức: ${firstMeta.kienThuc || ''}</p>`;
                     html += `<p style="font-size:11pt;font-style:italic;margin-bottom:0pt;">* NLTD/chỉ báo: ${formatChiBaoText(firstMeta?.level, firstMeta?.chiBao)}</p>`;
-
-  const getShortLevel = (lvl) => {
-    if (lvl === 'biet') return 'NB';
-    if (lvl === 'hieu') return 'TH';
-    if (lvl === 'vanDung') return 'VD';
-    if (lvl === 'vanDungCao') return 'VDC';
-    return '';
-};
-
                     if (firstMeta.level) html += `<p style="font-size:11pt;font-style:italic;margin-bottom:12pt;">* Mức độ nhận thức: ${getLevelLabel(firstMeta.level)}</p>`;
                 }
             } else {
@@ -2652,15 +2626,6 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 if (!examConfig.isCauTruc4213 && firstMeta) {
                     html += `<p style="font-size:11pt;font-style:italic;">* Kiến thức: ${firstMeta.kienThuc || ''}</p>`;
                     html += `<p style="font-size:11pt;font-style:italic;margin-bottom:0pt;">* NLTD/chỉ báo: ${formatChiBaoText(firstMeta?.level, firstMeta?.chiBao)}</p>`;
-
-  const getShortLevel = (lvl) => {
-    if (lvl === 'biet') return 'NB';
-    if (lvl === 'hieu') return 'TH';
-    if (lvl === 'vanDung') return 'VD';
-    if (lvl === 'vanDungCao') return 'VDC';
-    return '';
-};
-
                     if (firstMeta.level) html += `<p style="font-size:11pt;font-style:italic;margin-bottom:12pt;">* Mức độ nhận thức: ${getLevelLabel(firstMeta.level)}</p>`;
                 }
             }
@@ -2679,7 +2644,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
               html += `<p class="bold" style="font-size:14pt;">PHẦN IV. TỰ LUẬN (3,0 ĐIỂM)</p>`;
               html += `<p style="font-size:14pt;font-style:italic;">Thí sinh trình bày lời giải chi tiết ${cauRangeText}.</p>`;
             } else if (examConfig.isCauTruc4213) {
-              const diemTL = Math.round(matrix.reduce((s, t) => s + (t.donViKienThuc || []).reduce((s2, dv) => s2 + (Number(dv.tuLuan?.diemBiet) || 0) + (Number(dv.tuLuan?.diemHieu) || 0) + (Number(dv.tuLuan?.diemVanDung) || 0) + (Number(dv.tuLuan?.diemVanDungCao) || 0), 0), 0) * 100) / 100;
+              const diemTL = computeDiemTL4213();
               html += `<p class="bold" style="font-size:14pt;text-transform:uppercase;">PHẦN B. TỰ LUẬN (${String(diemTL).replace('.',',')} ĐIỂM)</p>`;
             } else if (isMinistry) {
               const sectionTitle = hasTraLoiNgan ? "PHẦN IV. Câu hỏi tự luận" : "PHẦN III. Câu hỏi tự luận";
@@ -2732,7 +2697,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
                 }
                 const meta = qMeta[`phan4_y${currentEmptyTlIdx}`];
                 if (meta && (config.showExamRedMetadata !== false)) {
-                    const is4213 = examConfig.isCauTruc4213;
+                    const is4213 = examConfig.isCauTruc4213 || examConfig.isCauTrucKHTNVao10;
                     const metaStyle = is4213 ? 'font-size:11pt;font-style:italic;color:red;' : 'font-size:11pt;font-style:italic;';
                     html += `<p style="${metaStyle}">* Kiến thức: ${meta.kienThuc || ''}</p>`;
                     html += `<p style="${metaStyle}margin-bottom:12pt;">* NLTD/chỉ báo: ${formatChiBaoText(meta?.level, meta?.chiBao)}</p>`;
@@ -2803,7 +2768,7 @@ export const exportToWordMath = async ({ latexMode = false } = {}) => {
             if (examConfig.isCauTrucCongNghe8_7030) {
                 d1TitleAK = `PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (Mỗi câu ${String(p1_pt).replace('.', ',')} điểm)`;
             } else if (examConfig.isCauTruc4213) {
-                d1TitleAK = `I. Trắc nghiệm nhiều lựa chọn. (Mỗi câu trả lời đúng được ${String(examConfig.diemMoiCauP1).replace('.', ',')} điểm)`;
+                d1TitleAK = `I. Trắc nghiệm nhiều lựa chọn. (Mỗi câu trả lời đúng được ${String(p1_pt).replace('.', ',')} điểm)`;
             }
             html += `<p class="bold">${d1TitleAK}</p>`;
             if (isMinistry) {

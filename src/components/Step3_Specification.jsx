@@ -5,7 +5,7 @@ import { Copy, Trash2 } from 'lucide-react';
 import { mathCompetencyGroups } from './data/mathIndicators';
 import { khtnCompetencyGroupsByLop, khtnCompetencyGroups } from './data/khtnIndicators';
 import { formatGroupedLabels } from '../utils/labelUtils';
-import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, updateYccdForLevel } from '../utils/specTableHelper';
+import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, getDisplayYccdMap, updateYccdForLevel } from '../utils/specTableHelper';
 import { suggestKhtnCode, formatYccdWithCode, KHTN_COMPETENCY_GROUPS, KHTN_CODE_MAP, getRowKhtnCode, LEVEL_ALLOWED_KHTN_CODES } from '../data/khtnCompetencyData';
 import { resolveExamStructureFlags, copyTextToClipboard } from '../utils/examPromptHelper';
 
@@ -608,7 +608,7 @@ export default function Step3_Specification() {
       dvList.forEach((dv, dvIdx) => {
         const activeLevels = getActiveLevelsForDv(dv, hasSeparateVdc, config.hasTraLoiNgan, config.hasTuLuan);
         const dvTotalRows = activeLevels.length;
-        const parsedYccd = parseYccdByLevel(dv.yeuCauCanDat || '');
+        const { parsed: parsedYccd, isFallbackDisplay } = getDisplayYccdMap(dv.yeuCauCanDat || '', activeLevels);
 
         activeLevels.forEach((lvl, lvlIdx) => {
           const isFirstDvRow = lvlIdx === 0;
@@ -662,7 +662,7 @@ export default function Step3_Specification() {
                           onClick={() => {
                             (topic.donViKienThuc || []).forEach(d => {
                               if (!d.yeuCauCanDat || !d.yeuCauCanDat.trim()) return;
-                              const activeLevels = getActiveLevelsForDv(d, isKHTNMon, config.hasTraLoiNgan, config.hasTuLuan);
+                              const activeLevels = getActiveLevelsForDv(d, hasSeparateVdc, config.hasTraLoiNgan, config.hasTuLuan);
                               let updated = d.yeuCauCanDat;
                               activeLevels.forEach(l => {
                                 const parsed = parseYccdByLevel(updated);
@@ -753,8 +753,12 @@ export default function Step3_Specification() {
                       <button
                         type="button"
                         onClick={() => {
-                          const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, '', activeLevels);
-                          updateDvYccd(topic.id, dv.id, updatedText);
+                          if (isFallbackDisplay) {
+                            clearDvYccd(topic.id, dv.id);
+                          } else {
+                            const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, '', activeLevels);
+                            updateDvYccd(topic.id, dv.id, updatedText);
+                          }
                         }}
                         title={`Xóa YCCĐ mức ${formatLevelDisplayName(lvl)}`}
                         className="text-slate-300 hover:text-red-600 hover:bg-red-50 p-0.5 rounded transition-all"
@@ -769,7 +773,8 @@ export default function Step3_Specification() {
                     placeholder={`- YCCĐ mức ${formatLevelDisplayName(lvl)}...`}
                     value={formatYccdText(levelYccd)}
                     onChange={(e) => {
-                      const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, e.target.value, activeLevels);
+                      const baseRaw = isFallbackDisplay ? '' : (dv.yeuCauCanDat || '');
+                      const updatedText = updateYccdForLevel(baseRaw, lvl, e.target.value, activeLevels);
                       updateDvYccd(topic.id, dv.id, updatedText);
                     }}
                   />
@@ -1500,25 +1505,29 @@ export default function Step3_Specification() {
             {/* Hướng dẫn kí hiệu câu hỏi */}
             <div className="bg-white rounded-xl border border-teal-200 p-4 shadow-sm">
               <h4 className="font-bold text-teal-900 text-sm mb-2 flex items-center gap-2">
-                🏷️ Quy ước kí hiệu trong bảng đặc tả (Công văn 4956):
+                {isCauTrucKHTNVao10
+                  ? '🏷️ Quy ước kí hiệu trong bảng đặc tả (Quyết định 1038/QĐ-SGDĐT Hải Phòng):'
+                  : '🏷️ Quy ước kí hiệu trong bảng đặc tả (Công văn 4956):'}
               </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              <div className={`grid grid-cols-1 md:grid-cols-2 ${isCauTrucKHTNVao10 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-2 text-xs`}>
                 <div className="p-2 rounded-lg bg-teal-50 border border-teal-100">
                   <span className="font-bold text-teal-800">I.1, I.2, ...:</span>
-                  <span className="text-slate-600 ml-1">Câu trắc nghiệm nhiều lựa chọn (Phần A - I)</span>
+                  <span className="text-slate-600 ml-1">Câu trắc nghiệm nhiều lựa chọn ({isCauTrucKHTNVao10 ? 'Phần I' : 'Phần A - I'})</span>
                 </div>
                 <div className="p-2 rounded-lg bg-teal-50 border border-teal-100">
                   <span className="font-bold text-teal-800">II.1a, II.1b, ...:</span>
-                  <span className="text-slate-600 ml-1">Ý a, b, c, d câu Đúng/Sai (Phần A - II)</span>
+                  <span className="text-slate-600 ml-1">Ý a, b, c, d câu Đúng/Sai ({isCauTrucKHTNVao10 ? 'Phần II' : 'Phần A - II'})</span>
                 </div>
                 <div className="p-2 rounded-lg bg-teal-50 border border-teal-100">
                   <span className="font-bold text-teal-800">III.1, III.2, ...:</span>
-                  <span className="text-slate-600 ml-1">Câu trả lời ngắn (Phần A - III)</span>
+                  <span className="text-slate-600 ml-1">Câu trả lời ngắn ({isCauTrucKHTNVao10 ? 'Phần III' : 'Phần A - III'})</span>
                 </div>
-                <div className="p-2 rounded-lg bg-green-50 border border-green-100">
-                  <span className="font-bold text-green-800">TL.1, TL.2, TL.3:</span>
-                  <span className="text-slate-600 ml-1">Câu hỏi tự luận (Phần B - Tự luận)</span>
-                </div>
+                {!isCauTrucKHTNVao10 && (
+                  <div className="p-2 rounded-lg bg-green-50 border border-green-100">
+                    <span className="font-bold text-green-800">TL.1, TL.2, TL.3:</span>
+                    <span className="text-slate-600 ml-1">Câu hỏi tự luận (Phần B - Tự luận)</span>
+                  </div>
+                )}
               </div>
               <p className="text-[11px] text-teal-700 mt-2 italic">
                 * Trong cột YCCĐ: <strong>5 - KHTN1.1 - I.1, 2, 3, 4, II.1a</strong> biểu thị: có <strong>5</strong> câu/ý kiểm tra chỉ số năng lực <strong>KHTN1.1</strong> gồm các câu <strong>I.1, I.2, I.3, I.4</strong> và ý <strong>II.1a</strong>.
@@ -1606,12 +1615,7 @@ export default function Step3_Specification() {
 
               <textarea
                 value={yccdModal.text}
-                onChange={(e) => setYccdModal({ ...yccdModal, text: e.target.value })}
-                onPaste={(e) => {
-                  e.preventDefault();
-                  const pastedData = e.clipboardData.getData('text/plain');
-                  setYccdModal({ ...yccdModal, text: yccdModal.text + pastedData });
-                }}
+                onChange={(e) => setYccdModal(prev => ({ ...prev, text: e.target.value }))}
                 rows={10}
                 className="w-full border-2 border-slate-200 rounded-xl p-4 outline-none focus:border-blue-500 font-mono text-sm leading-relaxed resize-none bg-slate-50"
                 placeholder="Dán nội dung từ AI vào đây..."
@@ -1630,9 +1634,13 @@ export default function Step3_Specification() {
                       alert("Vui lòng nhập dữ liệu!");
                       return;
                     }
-                    importYccdFromAIText(yccdModal.topicId, yccdModal.text);
+                    const updatedCount = importYccdFromAIText(yccdModal.topicId, yccdModal.text);
+                    if (!updatedCount) {
+                      alert("⚠️ Không bóc tách được bài học nào khớp trong Ma trận từ nội dung vừa dán!\n\nMẹo kiểm tra:\n• Mỗi bài nên có dòng tiêu đề đánh số (VD: 1. Tên bài hoặc Bài 1: Tên bài)\n• Hoặc dán rõ các mức độ: Nhận biết / Thông hiểu / Vận dụng.");
+                      return;
+                    }
                     setYccdModal({ show: false, topicId: null, text: '' });
-                    alert("Đã phân bổ YCCĐ thành công!");
+                    alert(`Đã phân bổ YCCĐ thành công cho ${updatedCount} đơn vị kiến thức!`);
                   }}
                   className="px-6 py-2.5 bg-blue-600 text-white rounded-lg font-bold hover:shadow-lg hover:bg-blue-700 transition-all"
                 >

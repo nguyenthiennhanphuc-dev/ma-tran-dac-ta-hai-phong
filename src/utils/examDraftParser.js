@@ -527,40 +527,90 @@ export function parseYccdBlocksForTopic(rawText, dvList = []) {
 
   const normalizeTitle = (s) => (s || '')
     .toLowerCase()
+    .replace(/[\(\[]\s*(?:trước|sau)\s*(?:giữa\s*kì|gk)[^\)\]]*[\)\]]/gi, ' ')
     .replace(/[\*_:#\[\]]+/g, ' ')
-    .replace(/\((?:trước|sau)\s*(?:giữa\s*kì|gk)[^)]*\)/gi, ' ')
-    .replace(/^bài\s*\d+\s*[:.\-]?\s*/i, '')
+    .replace(/^(?:bài|nội\s+dung|đơn\s+vị\s+kiến\s+thức|đvkt|tiết|mục)\s*\d*\s*[:.\-–]?\s*/i, '')
+    .replace(/^\d+\s*[:.\-–]\s*/, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  const lines = rawText.split('\n');
+  const isLevelContentLine = (s) => {
+    const cleaned = (s || '')
+      .replace(/^\s*(?:[-*•+]|(?:\d+|[a-d])[.)])?\s*/i, '')
+      .replace(/^[*_#`\s]+/, '')
+      .trim();
+    return /^(?:mức(?:\s+độ)?\s+)?(?:nhận\s+biết|thông\s+hiểu|vận\s+dụng(?:\s+cao)?)\b/i.test(cleaned);
+  };
+
+  const isIgnoredPromptEchoLine = (line) => (
+    /^\s*[-*•+]?\s*Giai đoạn kiến thức\s*:/i.test(line) ||
+    /^\s*[-*•+]?\s*Mức độ(?:\s+và\s+mã\s+năng\s+lực)?\s+cần\s+viết\s*:\s*$/i.test(line)
+  );
+
+  const dvNorms = dvList.map(dv => normalizeTitle(dv.noiDung));
+
+  const lines = rawText
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter(l => !/^\s*```/.test(l));
+
   const parsedBlocks = [];
   let curBlock = null;
-  const hdrRx = /^\s*(?:#{1,4}\s*)?(?:[-*•]\s*)?(?:\*\*|__)?(\d+)(?:\.|\)|:)?(?:\*\*|__)?\s+(.*)$/;
+
+  // 1) Tiêu đề có từ khóa (Bài 1, Nội dung 1, ĐVKT 1, Tiết 1...) hoặc số thứ tự có dấu phân cách/in đậm
+  const keywordNumHdrRx = /^\s*(?:#{1,4}\s*)?(?:[-*•+]\s*)?(?:\*\*|__)?(?:bài|nội\s+dung|đơn\s+vị\s+kiến\s+thức|đvkt|tiết|mục)\s*[:.]?\s*(\d+)\s*(?:[.):\-–]\s*|(?:\*\*|__)\s*|\s+|$)(.*)$/i;
+  const numericHdrRx = /^\s*(?:#{1,4}\s*)?(?:[-*•+]\s*)?(?:\*\*|__)?(\d+)\s*(?:[.):\-–]|(?:\*\*|__))\s*(.*)$/;
+  // 2) Tiêu đề in đậm hoặc markdown heading không đánh số nhưng trùng tên bài trong ma trận
+  const headingOrBoldRx = /^\s*(?:(?:#{1,4}\s+(.+))|(?:[-*•+]\s*)?(?:\*\*|__)([^*_]+?)(?:\*\*|__)\s*:?\s*)$/;
 
   for (const line of lines) {
-    const m = line.match(hdrRx);
-    if (m) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const mKw = line.match(keywordNumHdrRx);
+    const mNum = !mKw ? line.match(numericHdrRx) : null;
+    const mHdr = mKw || mNum;
+
+    if (mHdr && !isLevelContentLine(mHdr[2])) {
       if (curBlock) parsedBlocks.push(curBlock);
       curBlock = {
-        num: parseInt(m[1], 10),
-        titleNorm: normalizeTitle(m[2]),
+        num: parseInt(mHdr[1], 10),
+        titleNorm: normalizeTitle(mHdr[2]),
         lines: [],
       };
-    } else if (curBlock && line.trim() !== '') {
-      // Bỏ qua dòng lặp lại nhãn giai đoạn từ prompt (nếu AI vô tình chép lại)
-      if (/^\s*[-*•]?\s*Giai đoạn kiến thức\s*:/i.test(line)) continue;
-      curBlock.lines.push(line.trim());
+      continue;
+    }
+
+    const mTitleOnly = line.match(headingOrBoldRx);
+    if (mTitleOnly) {
+      const inner = (mTitleOnly[1] || mTitleOnly[2] || '').trim();
+      if (inner && !isLevelContentLine(inner)) {
+        const tNorm = normalizeTitle(inner);
+        const matchesDv = tNorm.length >= 3 && dvNorms.some(dn => dn.length >= 3 && (tNorm.includes(dn) || dn.includes(tNorm)));
+        if (matchesDv) {
+          if (curBlock) parsedBlocks.push(curBlock);
+          curBlock = {
+            num: null,
+            titleNorm: tNorm,
+            lines: [],
+          };
+          continue;
+        }
+      }
+    }
+
+    if (curBlock) {
+      if (isIgnoredPromptEchoLine(trimmed)) continue;
+      curBlock.lines.push(trimmed);
     }
   }
   if (curBlock) parsedBlocks.push(curBlock);
 
+  const nonEmptyBlocks = parsedBlocks.filter(blk => blk.lines.length > 0);
   const usedIndices = new Set();
-  const dvNorms = dvList.map(dv => normalizeTitle(dv.noiDung));
 
-  parsedBlocks.forEach((blk) => {
-    if (blk.lines.length === 0) return;
+  nonEmptyBlocks.forEach((blk) => {
     let matchedIdx = -1;
 
     // 1. Ưu tiên khớp tiêu đề bài học
@@ -571,9 +621,14 @@ export function parseYccdBlocksForTopic(rawText, dvList = []) {
     }
 
     // 2. Fallback theo số thứ tự (1-indexed)
-    if (matchedIdx === -1 && blk.num >= 1 && blk.num <= dvList.length) {
+    if (matchedIdx === -1 && blk.num !== null && blk.num >= 1 && blk.num <= dvList.length) {
       const idxByNum = blk.num - 1;
       if (!usedIndices.has(idxByNum)) matchedIdx = idxByNum;
+    }
+
+    // 3. Nếu chủ đề chỉ có 1 ĐVKT duy nhất và chỉ có 1 block chưa khớp (VD: AI đánh theo số bài SGK)
+    if (matchedIdx === -1 && dvList.length === 1 && nonEmptyBlocks.length === 1 && !usedIndices.has(0)) {
+      matchedIdx = 0;
     }
 
     if (matchedIdx !== -1) {
@@ -582,6 +637,52 @@ export function parseYccdBlocksForTopic(rawText, dvList = []) {
     }
   });
 
+  // Fallback cuối cùng: người dùng dán trực tiếp danh sách YCCĐ mà không có dòng tiêu đề bài học
+  if (result.size === 0) {
+    const cleanLines = lines.map(l => l.trim()).filter(l => l && !isIgnoredPromptEchoLine(l));
+    if (cleanLines.length > 0) {
+      const dvHasQuestions = (dv) => {
+        const nlc = (Number(dv.nhieuLuaChon?.biet) || 0) + (Number(dv.nhieuLuaChon?.hieu) || 0) + (Number(dv.nhieuLuaChon?.vanDung) || 0);
+        const ds = (Number(dv.dungSai?.biet) || 0) + (Number(dv.dungSai?.hieu) || 0) + (Number(dv.dungSai?.vanDung) || 0) + (Number(dv.dungSai?.vanDungCao) || 0);
+        const tln = (Number(dv.traLoiNgan?.biet) || 0) + (Number(dv.traLoiNgan?.hieu) || 0) + (Number(dv.traLoiNgan?.vanDung) || 0) + (Number(dv.traLoiNgan?.vanDungCao) || 0);
+        const tlSub = Array.isArray(dv.tuLuan?.subItems) ? dv.tuLuan.subItems.length : 0;
+        const tlDirect = (Number(dv.tuLuan?.biet) || 0) + (Number(dv.tuLuan?.hieu) || 0) + (Number(dv.tuLuan?.vanDung) || 0) + (Number(dv.tuLuan?.vanDungCao) || 0);
+        return (nlc + ds + tln + tlSub + tlDirect) > 0;
+      };
+      if (dvList.length === 1) {
+        result.set(0, cleanLines);
+      } else {
+        const activeIdx = dvList.findIndex(dvHasQuestions);
+        result.set(activeIdx !== -1 ? activeIdx : 0, cleanLines);
+      }
+    }
+  }
+
   return result;
+}
+
+/**
+ * Chuẩn hóa & tự động gắn mã năng lực KHTN ([NT1]..[VD2]) cho các dòng YCCĐ nếu thiếu.
+ */
+export function enrichKhtnYccdLines(lines = [], dv = {}, getRowKhtnCodeFn = null) {
+  if (!Array.isArray(lines) || typeof getRowKhtnCodeFn !== 'function') return lines;
+  const lvlSpecs = [
+    { key: 'biet', rx: /^[-*•+]?\s*(?:[*_#]+\s*)?(?:mức\s+độ\s+)?nhận\s+biết\b(?:\s*[*_]+)?\s*[:.\-–]?\s*(?:[*_]+\s*)?/i, fixedCode: null, label: 'Nhận biết' },
+    { key: 'hieu', rx: /^[-*•+]?\s*(?:[*_#]+\s*)?(?:mức\s+độ\s+)?thông\s+hiểu\b(?:\s*[*_]+)?\s*[:.\-–]?\s*(?:[*_]+\s*)?/i, fixedCode: null, label: 'Thông hiểu' },
+    { key: 'vanDungCao', rx: /^[-*•+]?\s*(?:[*_#]+\s*)?(?:mức\s+độ\s+)?vận\s+dụng\s+cao\b(?:\s*[*_]+)?\s*[:.\-–]?\s*(?:[*_]+\s*)?/i, fixedCode: 'VD2', label: 'Vận dụng cao' },
+    { key: 'vanDung', rx: /^[-*•+]?\s*(?:[*_#]+\s*)?(?:mức\s+độ\s+)?vận\s+dụng(?!\s*cao)\b(?:\s*[*_]+)?\s*[:.\-–]?\s*(?:[*_]+\s*)?/i, fixedCode: null, label: 'Vận dụng' },
+  ];
+
+  return lines.map((l) => {
+    if (/\[(NT[1-7]|TH[1-6]|VD[12])\]/i.test(l)) return l;
+    for (const spec of lvlSpecs) {
+      if (spec.rx.test(l)) {
+        const code = spec.fixedCode || getRowKhtnCodeFn(dv, spec.key, l);
+        const rest = l.replace(spec.rx, '').trim();
+        return `- ${spec.label} [${code}]: ${rest}`;
+      }
+    }
+    return l;
+  });
 }
 

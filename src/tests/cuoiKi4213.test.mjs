@@ -3,10 +3,15 @@ import fs from 'node:fs';
 import {
   parseExamDraft,
   parseYccdBlocksForTopic,
+  enrichKhtnYccdLines,
   cleanYContent,
   mapTL4Draft,
   detectLoaiFromLine,
 } from '../utils/examDraftParser.js';
+import {
+  parseYccdByLevel,
+  getDisplayYccdMap,
+} from '../utils/specTableHelper.js';
 import {
   computePhaseBreakdown,
   buildKhungDe4213Text,
@@ -298,5 +303,101 @@ check(step5Source.includes('copyTextToClipboard'), 'Step5_AIGenerator.jsx dùng 
 
 const copyEmpty = await copyTextToClipboard('');
 check(copyEmpty === false, 'copyTextToClipboard trả về false khi chuỗi rỗng');
+
+console.log('\n=== TEST 7: Dán YCCĐ (parseYccdBlocksForTopic + parseYccdByLevel + getDisplayYccdMap) ===');
+const aiYccdBaiPrefix = `
+**Bài 2: Tốc độ**
++ **Nhận biết [NT1]:** Nêu được đơn vị đo tốc độ (2 chữ số thập phân).
+2 vật chuyển động đều trong cùng 1 giây.
+- **Thông hiểu [NT3]:** Phân biệt được tốc độ và vận tốc.
+
+### **Tốc độ**
+`;
+const parsedBai = parseYccdBlocksForTopic(aiYccdBaiPrefix, dvListSample);
+check(parsedBai.get(1)?.length === 3, 'Nhận diện được "**Bài 2: ...**" và không cắt nhầm dòng bắt đầu bằng số "2 vật..."');
+
+const aiYccdNoHeader = `
++ Nhận biết [NT1]: Nêu được công thức tính áp suất.
+- **Thông hiểu [NT3]:** Giải thích được cách tăng giảm áp suất.
+- **Vận dụng [VD1]:** Giải bài tập thực tiễn về áp suất chất lỏng.
+`;
+const singleActiveDvList = [
+  { noiDung: 'Bài mở đầu', nhieuLuaChon: { biet: 0, hieu: 0, vanDung: 0 } },
+  { noiDung: 'Áp suất', nhieuLuaChon: { biet: 2, hieu: 1, vanDung: 0 } },
+];
+const parsedNoHeader = parseYccdBlocksForTopic(aiYccdNoHeader, singleActiveDvList);
+check(parsedNoHeader.get(1)?.length === 3, 'Khi giáo viên dán YCCĐ không có tiêu đề số bài, tự đổ vào ĐVKT duy nhất có câu hỏi');
+
+const enrichedKhtn = enrichKhtnYccdLines([
+  '+ **Nhận biết**: Nêu được khái niệm',
+  '- **Vận dụng cao**: Đề xuất giải pháp xanh',
+], { noiDung: 'Bài 1' }, () => 'NT1');
+check(
+  enrichedKhtn[0].includes('[NT1]') && enrichedKhtn[1].includes('[VD2]'),
+  'enrichKhtnYccdLines gắn chuẩn mã [NT1]/[VD2] cả khi có dấu + hoặc in đậm **...**'
+);
+
+const boldLevelsRaw = enrichedKhtn.join('\n') + '\n+ **Thông hiểu [NT3]:** Phân biệt được các chất.\n- **Vận dụng [VD1]**: Giải thích được hiện tượng.';
+const parsedBoldLevels = parseYccdByLevel(boldLevelsRaw);
+check(
+  parsedBoldLevels.biet.includes('[NT1]') &&
+  parsedBoldLevels.hieu.includes('[NT3]') &&
+  parsedBoldLevels.vanDung.includes('[VD1]') &&
+  parsedBoldLevels.vanDungCao.includes('[VD2]'),
+  'parseYccdByLevel bóc đúng cả 4 mức khi có bullet +, in đậm **...** và mã [NT/VD]'
+);
+
+const displayHieuOnly = getDisplayYccdMap('- Mô tả được tác dụng của lực đẩy Archimedes.', ['hieu']);
+check(
+  displayHieuOnly.isFallbackDisplay === true && displayHieuOnly.parsed.hieu.includes('Archimedes'),
+  'getDisplayYccdMap vẫn hiển thị YCCĐ ở dòng active Thông hiểu khi văn bản dán không ghi tiêu đề mức độ'
+);
+
+console.log('\n=== TEST 8: Đồng bộ toàn trình Hải Phòng 4-2-1-3 (QuickFlow + exportWord + exportWordMath) ===');
+const quickFlowSrc = fs.readFileSync(new URL('../components/quick/QuickFlow.jsx', import.meta.url), 'utf8');
+check(quickFlowSrc.includes("'tuLuanConfig'") && quickFlowSrc.includes("'khtnConfig'"), 'QuickFlow đồng bộ cả tuLuanConfig và khtnConfig khi xuất Word');
+
+const exportWordSrc = fs.readFileSync(new URL('../utils/exportWord.js', import.meta.url), 'utf8');
+check(
+  exportWordSrc.includes('getDisplayYccdMap') &&
+  exportWordSrc.includes('(isKHTNMon && !isCauTrucKHTNVao10)') &&
+  exportWordSrc.includes('d2Desc = ` Thí sinh trả lời từ câu ${startQ} đến câu ${endQ}.'),
+  'exportWord.js dùng getDisplayYccdMap, tách đúng KHTN Vào 10 và đánh số Phần II 4-2-1-3 theo startQ-endQ'
+);
+
+const exportWordMathSrc = fs.readFileSync(new URL('../utils/exportWordMath.js', import.meta.url), 'utf8');
+check(
+  exportWordMathSrc.includes('getDisplayYccdMap') &&
+  exportWordMathSrc.includes('isKhtnSeparateVdc') &&
+  !exportWordMathSrc.includes("config.hasTuLuan ? (isToan8_5050") &&
+  (exportWordMathSrc.match(/const getShortLevel\s*=/g) || []).length === 1 &&
+  exportWordMathSrc.includes('const is4213 = examConfig.isCauTruc4213 || examConfig.isCauTrucKHTNVao10;'),
+  'exportWordMath.js dùng getDisplayYccdMap, tách đúng cột VDC 4-2-1-3, không trùng getShortLevel và hỗ trợ KHTN Vào 10'
+);
+
+const storeSrc = fs.readFileSync(new URL('../store/useExamStore.js', import.meta.url), 'utf8');
+check(
+  storeSrc.includes("isCuoiKi: false") && storeSrc.includes("'ĐỀ KIỂM TRA ĐỊNH KÌ'"),
+  'useExamStore.js làm sạch trạng thái isCuoiKi/kyThi khi chuyển đổi giữa Vào 10 và 4-2-1-3'
+);
+
+const prompt4213 = buildKhtn4213PromptHeader({
+  gradeName: '8',
+  matrix: [
+    {
+      tenChuDe: 'Chủ đề 1',
+      donViKienThuc: [
+        { noiDung: 'Bài 1', isNuaDauKi: true, nhieuLuaChon: { biet: 10 }, dungSai: {}, traLoiNgan: {}, tuLuan: {} },
+        { noiDung: 'Bài 2', isNuaDauKi: false, nhieuLuaChon: { biet: 2, hieu: 4 }, dungSai: { biet: 4, hieu: 2, vanDung: 2 }, traLoiNgan: { hieu: 2, vanDung: 2 }, tuLuan: { hieu: 1, vanDung: 1, vanDungCao: 1, diemHieu: 1, diemVanDung: 1, diemVanDungCao: 1 } },
+      ]
+    }
+  ],
+  config: { isCuoiKi: '25-75', hasTraLoiNgan: true, hasTuLuan: true },
+  examConfig: { diemMoiCauP1: 0.25, diemMoiYP2: 0.25, diemMoiYP3: 0.25 },
+});
+check(
+  prompt4213.includes('Trước giữa kì = 2,5đ | Sau giữa kì = 7,5đ'),
+  'buildKhtn4213PromptHeader xuất chuẩn tổng kết 2,5đ Trước GK và 7,5đ Sau GK'
+);
 
 console.log(`\n🎉 TẤT CẢ ${passed} KIỂM THỬ ĐỀU PASS 100%!\n`);

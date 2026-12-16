@@ -4,7 +4,7 @@ import { useQuickStore as useExamStore, getTopicSum, getTopicTuLuanDiem, getTuLu
 import { Copy, Trash2 } from 'lucide-react';
 import { mathCompetencyGroups } from '../data/mathIndicators';
 import { formatGroupedLabels } from '../../utils/labelUtils';
-import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, updateYccdForLevel } from '../../utils/specTableHelper';
+import { getActiveLevelsForDv, formatLevelDisplayName, parseYccdByLevel, getDisplayYccdMap, updateYccdForLevel } from '../../utils/specTableHelper';
 import { getRowKhtnCode } from '../../data/khtnCompetencyData';
 import { copyTextToClipboard } from '../../utils/examPromptHelper';
 
@@ -437,7 +437,7 @@ export default function Step3_Specification() {
       dvList.forEach((dv, dvIdx) => {
         const activeLevels = getActiveLevelsForDv(dv, isKHTNMon, config.hasTraLoiNgan, config.hasTuLuan);
         const dvTotalRows = activeLevels.length;
-        const parsedYccd = parseYccdByLevel(dv.yeuCauCanDat || '');
+        const { parsed: parsedYccd, isFallbackDisplay } = getDisplayYccdMap(dv.yeuCauCanDat || '', activeLevels);
 
         activeLevels.forEach((lvl, lvlIdx) => {
           const isFirstDvRow = lvlIdx === 0;
@@ -547,8 +547,12 @@ export default function Step3_Specification() {
                       <button
                         type="button"
                         onClick={() => {
-                          const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, '', activeLevels);
-                          updateDvYccd(topic.id, dv.id, updatedText);
+                          if (isFallbackDisplay) {
+                            clearDvYccd(topic.id, dv.id);
+                          } else {
+                            const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, '', activeLevels);
+                            updateDvYccd(topic.id, dv.id, updatedText);
+                          }
                         }}
                         title={`Xóa YCCĐ mức ${formatLevelDisplayName(lvl)}`}
                         className="text-slate-300 hover:text-red-600 hover:bg-red-50 p-0.5 rounded transition-all"
@@ -563,7 +567,8 @@ export default function Step3_Specification() {
                     placeholder={`- YCCĐ mức ${formatLevelDisplayName(lvl)}...`}
                     value={formatYccdText(levelYccd)}
                     onChange={(e) => {
-                      const updatedText = updateYccdForLevel(dv.yeuCauCanDat || '', lvl, e.target.value, activeLevels);
+                      const baseRaw = isFallbackDisplay ? '' : (dv.yeuCauCanDat || '');
+                      const updatedText = updateYccdForLevel(baseRaw, lvl, e.target.value, activeLevels);
                       updateDvYccd(topic.id, dv.id, updatedText);
                     }}
                   />
@@ -1165,12 +1170,7 @@ export default function Step3_Specification() {
 
               <textarea
                 value={yccdModal.text}
-                onChange={(e) => setYccdModal({ ...yccdModal, text: e.target.value })}
-                onPaste={(e) => {
-                  e.preventDefault();
-                  const pastedData = e.clipboardData.getData('text/plain');
-                  setYccdModal({ ...yccdModal, text: yccdModal.text + pastedData });
-                }}
+                onChange={(e) => setYccdModal(prev => ({ ...prev, text: e.target.value }))}
                 rows={10}
                 className="w-full border-2 border-slate-200 rounded-xl p-4 outline-none focus:border-blue-500 font-mono text-sm leading-relaxed resize-none bg-slate-50"
                 placeholder="Dán nội dung từ AI vào đây..."
@@ -1189,9 +1189,13 @@ export default function Step3_Specification() {
                       alert("Vui lòng nhập dữ liệu!");
                       return;
                     }
-                    importYccdFromAIText(yccdModal.topicId, yccdModal.text);
+                    const updatedCount = importYccdFromAIText(yccdModal.topicId, yccdModal.text);
+                    if (!updatedCount) {
+                      alert("⚠️ Không bóc tách được bài học nào khớp trong Ma trận từ nội dung vừa dán!\n\nMẹo kiểm tra:\n• Mỗi bài nên có dòng tiêu đề đánh số (VD: 1. Tên bài hoặc Bài 1: Tên bài)\n• Hoặc dán rõ các mức độ: Nhận biết / Thông hiểu / Vận dụng.");
+                      return;
+                    }
                     setYccdModal({ show: false, topicId: null, text: '' });
-                    alert("Đã phân bổ YCCĐ thành công!");
+                    alert(`Đã phân bổ YCCĐ thành công cho ${updatedCount} đơn vị kiến thức!`);
                   }}
                   className="px-6 py-2.5 bg-blue-600 text-white rounded-lg font-bold hover:shadow-lg hover:bg-blue-700 transition-all"
                 >

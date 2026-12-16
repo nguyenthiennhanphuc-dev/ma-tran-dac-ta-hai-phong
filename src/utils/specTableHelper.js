@@ -103,14 +103,16 @@ export const parseYccdByLevel = (rawText = '') => {
     return result;
   }
 
-  const text = rawText.trim();
+  const text = rawText.replace(/\r\n?/g, '\n').trim();
 
-  // Định nghĩa các marker và regex nhận diện
+  // Hỗ trợ bullet (-, *, •, +, 1., a)), markdown in đậm (**Nhận biết:**, **Thông hiểu [NT3]:**), v.v.
+  const prefix = '(?:^|\\n)\\s*(?:[-*•+]|(?:\\d+|[a-d])[.)])?\\s*(?:[*_#]+\\s*)?(?:mức(?:\\s+độ)?\\s+)?';
+  const suffix = '(?:\\s*[*_]+)?\\s*[:.\\-–]?\\s*(?:[*_]+\\s*)?';
   const markers = [
-    { level: 'biet', regex: /(?:^|\n)\s*[-*•]?\s*(?:mức\s+độ\s+)?nhận\s+biết\s*[:\.]?\s*/i },
-    { level: 'hieu', regex: /(?:^|\n)\s*[-*•]?\s*(?:mức\s+độ\s+)?thông\s+hiểu\s*[:\.]?\s*/i },
-    { level: 'vanDungCao', regex: /(?:^|\n)\s*[-*•]?\s*(?:mức\s+độ\s+)?vận\s+dụng\s+cao\s*[:\.]?\s*/i },
-    { level: 'vanDung', regex: /(?:^|\n)\s*[-*•]?\s*(?:mức\s+độ\s+)?vận\s+dụng(?!\s*cao)\s*[:\.]?\s*/i },
+    { level: 'biet', regex: new RegExp(`${prefix}nhận\\s+biết${suffix}`, 'i') },
+    { level: 'hieu', regex: new RegExp(`${prefix}thông\\s+hiểu${suffix}`, 'i') },
+    { level: 'vanDungCao', regex: new RegExp(`${prefix}vận\\s+dụng\\s+cao${suffix}`, 'i') },
+    { level: 'vanDung', regex: new RegExp(`${prefix}vận\\s+dụng(?!\\s*cao)${suffix}`, 'i') },
   ];
 
   // Tìm vị trí xuất hiện của từng marker trong text
@@ -135,15 +137,44 @@ export const parseYccdByLevel = (rawText = '') => {
   // Sắp xếp các marker theo thứ tự xuất hiện trong chuỗi
   found.sort((a, b) => a.startIndex - b.startIndex);
 
-  // Cắt nội dung tương ứng giữa các marker
+  // Cắt nội dung tương ứng giữa các marker và dọn dấu ** / __ sót lại quanh mã năng lực
   for (let i = 0; i < found.length; i++) {
     const current = found[i];
     const nextStart = (i + 1 < found.length) ? found[i + 1].startIndex : text.length;
-    const content = text.slice(current.contentStart, nextStart).trim();
+    let content = text.slice(current.contentStart, nextStart).trim();
+    content = content
+      .replace(/^[\*_]+\s*/, '')
+      .replace(/^(\[[A-Za-z0-9.]+\])[\*_]*(\s*[:.\-–]?)\s*[\*_]+\s*/, '$1$2 ')
+      .trim();
     result[current.level] = content;
   }
 
   return result;
+};
+
+/**
+ * Lấy bản đồ YCCĐ theo mức độ để hiển thị trên bảng Đặc tả:
+ * Nếu dv.yeuCauCanDat có nội dung nhưng không khớp mức độ active nào (VD: ĐVKT chỉ có Thông hiểu
+ * nhưng YCCĐ dán vào không ghi nhãn "Thông hiểu:" hoặc AI ghi nhầm mức), vẫn hiển thị ở dòng active đầu tiên
+ * thay vì để bảng đặc tả trống trơn.
+ */
+export const getDisplayYccdMap = (rawText = '', activeLevels = []) => {
+  const parsed = parseYccdByLevel(rawText);
+  if (!rawText || typeof rawText !== 'string' || !rawText.trim()) {
+    return { parsed, isFallbackDisplay: false };
+  }
+  const hasAnyActiveText = (activeLevels || []).some(lvl => Boolean(parsed[lvl] && parsed[lvl].trim()));
+  if (hasAnyActiveText || !activeLevels || activeLevels.length === 0) {
+    return { parsed, isFallbackDisplay: false };
+  }
+
+  const order = ['biet', 'hieu', 'vanDung', 'vanDungCao'];
+  const nonEmptyParts = order.map(k => parsed[k]).filter(Boolean);
+  const fallbackText = nonEmptyParts.length > 0 ? nonEmptyParts.join('\n') : rawText.trim();
+  return {
+    parsed: { ...parsed, [activeLevels[0]]: fallbackText },
+    isFallbackDisplay: true,
+  };
 };
 
 /**

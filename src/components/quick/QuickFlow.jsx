@@ -55,6 +55,8 @@ export default function QuickFlow({ handleExportWrapper, activeStep, setActiveSt
       'matrix',
       'config',
       'examConfig',
+      'tuLuanConfig',
+      'khtnConfig',
       'examSlots',
       'draftQuestions',
       'generatedExam'

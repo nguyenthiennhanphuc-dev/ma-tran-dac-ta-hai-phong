@@ -5,7 +5,8 @@ import { chemistryIndicators } from '../components/data/chemistryIndicators';
 import { biologyIndicators } from '../components/data/biologyIndicators';
 import { physicsIndicators } from '../components/data/physicsIndicators';
 import { geographyIndicators } from '../components/data/geographyIndicators';
-import { parseYccdBlocksForTopic } from '../utils/examDraftParser';
+import { parseYccdBlocksForTopic, enrichKhtnYccdLines } from '../utils/examDraftParser';
+import { getRowKhtnCode } from '../data/khtnCompetencyData';
 import { resolveExamStructureFlags } from '../utils/examPromptHelper';
 
 // =============================================================================
@@ -662,20 +663,35 @@ export const useQuickStore = create(
       })
     })),
 
-    importYccdFromAIText: (topicId, rawText) => set((state) => {
-      const newMatrix = [...state.matrix];
-      const topicIndex = newMatrix.findIndex(t => t.id === topicId);
-      if (topicIndex === -1) return state;
-      const dvList = newMatrix[topicIndex].donViKienThuc || [];
-      const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
-      dvList.forEach((dv, index) => {
-        const lines = yccdMap.get(index);
-        if (lines && lines.length > 0) {
-          dv.yeuCauCanDat = lines.join('\n');
-        }
+    importYccdFromAIText: (topicId, rawText) => {
+      let updatedCount = 0;
+      set((state) => {
+        const topicIndex = state.matrix.findIndex(t => t.id === topicId);
+        if (topicIndex === -1) return state;
+
+        const topic = state.matrix[topicIndex];
+        const dvList = topic.donViKienThuc || [];
+        const yccdMap = parseYccdBlocksForTopic(rawText, dvList);
+        if (yccdMap.size === 0) return state;
+
+        const isKHTN = isKHTNSubject(state.examHeader?.monHoc) || Boolean(state.examConfig?.isCauTruc4213);
+        const newDvList = dvList.map((dv, index) => {
+          const lines = yccdMap.get(index);
+          if (!lines || lines.length === 0) return dv;
+          const blockLines = isKHTN
+            ? enrichKhtnYccdLines(lines, dv, getRowKhtnCode)
+            : lines;
+          updatedCount++;
+          return { ...dv, yeuCauCanDat: blockLines.join('\n') };
+        });
+
+        const newMatrix = state.matrix.map((t, idx) =>
+          idx === topicIndex ? { ...t, donViKienThuc: newDvList } : t
+        );
+        return { matrix: newMatrix };
       });
-      return { matrix: newMatrix };
-    }),
+      return updatedCount;
+    },
 
     updateDvQuestionCount: (topicId, dvId, type, level, value) => set((state) => ({
       matrix: state.matrix.map(topic => {
